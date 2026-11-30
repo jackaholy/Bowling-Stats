@@ -19,6 +19,7 @@ Web app that imports photos of bowling scoreboards, reads the user's row with th
 - Extraction accuracy (calls the API, ~$0.05/photo): `cd backend && .venv/bin/python scripts/eval_extraction.py`; re-score a saved run for free with `--rescore ../data/eval/<run>`
 - Frontend dev: `cd frontend && npm run dev` (http://127.0.0.1:5173; needs the backend running on :8000)
 - Frontend checks: `cd frontend && npx tsc -b && npm run lint`
+- Docker (whole app): `docker compose up --build -d`, then http://127.0.0.1:8080 (local only). `backend` runs migrations on start and mounts `./data`; `web` is nginx serving the built frontend and proxying `/api` and `/docs`. Scripts run inside: `docker compose exec backend python scripts/import_photos.py ...`. Stop with `docker compose down`
 
 ## Architecture rules (do not break these)
 1. **Claude reads, code computes.** The model only transcribes rolls and printed scores from a photo. All frame scores and stats are computed in `backend/app/scoring.py` and `stats.py` from stored rolls.
