@@ -4,13 +4,17 @@ import AddGamePage from './pages/AddGamePage'
 import AliasesPage from './pages/AliasesPage'
 import GameBrowser from './pages/GameBrowser'
 import GamePage from './pages/GamePage'
+import HomePage from './pages/HomePage'
 import StatsPage from './pages/StatsPage'
 import UploadPage from './pages/UploadPage'
 
-const PAGES = ['review', 'stats', 'games', 'add', 'upload', 'names'] as const
+const PAGES = ['home', 'review', 'stats', 'games', 'add', 'upload', 'names'] as const
 type Page = (typeof PAGES)[number]
+/** Home is reached from the "Bowling Stats" name, so it has no tab of its own. */
+const NAV = PAGES.filter((p) => p !== 'home')
 
 const TITLES: Record<Page, string> = {
+  home: 'Home',
   review: 'Review',
   stats: 'Stats',
   games: 'All games',
@@ -19,7 +23,7 @@ const TITLES: Record<Page, string> = {
   names: 'Your names',
 }
 
-/** `#stats` is a page; `#game/12` is one game, opened from any page. */
+/** `#stats` is a page; `#game/12` is one game, opened from any page. No hash is Home. */
 interface Route {
   page: Page
   gameId: number | null
@@ -32,7 +36,7 @@ function routeFromHash(previous?: Route): Route {
   const game = /^game\/(\d+)$/.exec(hash)
   // A game keeps the page it was opened from highlighted, so Back has somewhere to go.
   if (game) return { page: previous?.page ?? 'games', gameId: Number(game[1]), fromApp: !!previous }
-  const page = (PAGES as readonly string[]).includes(hash) ? (hash as Page) : 'review'
+  const page = (PAGES as readonly string[]).includes(hash) ? (hash as Page) : 'home'
   return { page, gameId: null, fromApp: false }
 }
 
@@ -67,9 +71,19 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Bowling Stats</span>
+        <a
+          className="brand"
+          href="#home"
+          aria-current={page === 'home' && gameId === null ? 'page' : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            go('home')
+          }}
+        >
+          Bowling Stats
+        </a>
         <nav aria-label="Pages">
-          {PAGES.map((p) => (
+          {NAV.map((p) => (
             <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>
               {TITLES[p]}
               {p === 'review' && reviewCount !== null && reviewCount > 0 && (
@@ -92,6 +106,7 @@ export default function App() {
           />
         ) : (
           <>
+            {page === 'home' && <HomePage key={version} reviewCount={reviewCount} />}
             {page === 'review' && <GameBrowser key="review" review onGamesChanged={gamesChanged} />}
             {page === 'games' && <GameBrowser key="games" review={false} onGamesChanged={gamesChanged} />}
             {page === 'stats' && <StatsPage key={version} />}
