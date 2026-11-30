@@ -18,7 +18,7 @@ from pathlib import Path
 
 import anthropic
 from sqlalchemy import inspect
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.config import DATA_DIR
 from app.db import make_engine
@@ -110,7 +110,9 @@ def import_folder(session: Session, args: argparse.Namespace) -> None:
     if args.limit is not None:
         held_back = max(len(new) - args.limit, 0)
         new = new[: args.limit]
-    pending = session.exec(select(Game).where(Game.status == GameStatus.PENDING)).all()
+    pending = session.exec(
+        select(Game).where(Game.status == GameStatus.PENDING, col(Game.trashed_at).is_(None))
+    ).all()
     to_read = len(new) + len(pending)
     print(
         f"{len(files)} photo(s) in {folder}: {imported} already imported, "
@@ -197,7 +199,7 @@ def confirm(question: str) -> bool:
 
 def print_summary(session: Session) -> None:
     games = session.exec(select(Game)).all()
-    counts = Counter(game.status.value for game in games)
+    counts = Counter("in the trash" if game.trashed_at else game.status.value for game in games)
     print("\nAll games: " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
 
     several = [
