@@ -26,7 +26,9 @@ export default function UploadPage({ onGamesChanged }: { onGamesChanged: () => v
       try {
         const { game, duplicate } = await api.upload(item.file)
         const outcome = duplicate
-          ? 'already imported'
+          ? game.trashed_at
+            ? 'already imported (its game is in the trash)'
+            : 'already imported'
           : `${STATUS_LABEL[game.status]}${game.total !== null ? ` · ${game.total}` : ''}${
               game.review_reasons[0] ? ` · ${game.review_reasons[0]}` : ''
             }`
