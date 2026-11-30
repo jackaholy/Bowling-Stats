@@ -6,9 +6,10 @@ import GameBrowser from './pages/GameBrowser'
 import GamePage from './pages/GamePage'
 import HomePage from './pages/HomePage'
 import StatsPage from './pages/StatsPage'
+import TrashPage from './pages/TrashPage'
 import UploadPage from './pages/UploadPage'
 
-const PAGES = ['home', 'review', 'stats', 'games', 'add', 'upload', 'names'] as const
+const PAGES = ['home', 'review', 'stats', 'games', 'add', 'upload', 'names', 'trash'] as const
 type Page = (typeof PAGES)[number]
 /** Home is reached from the "Bowling Stats" name, so it has no tab of its own. */
 const NAV = PAGES.filter((p) => p !== 'home')
@@ -21,6 +22,7 @@ const TITLES: Record<Page, string> = {
   add: 'Add game',
   upload: 'Upload',
   names: 'Your names',
+  trash: 'Trash',
 }
 
 /** `#stats` is a page; `#game/12` is one game, opened from any page. No hash is Home. */
@@ -113,6 +115,7 @@ export default function App() {
             {page === 'add' && <AddGamePage onGamesChanged={gamesChanged} />}
             {page === 'upload' && <UploadPage onGamesChanged={gamesChanged} />}
             {page === 'names' && <AliasesPage onGamesChanged={gamesChanged} />}
+            {page === 'trash' && <TrashPage key={version} onGamesChanged={gamesChanged} />}
           </>
         )}
       </main>
