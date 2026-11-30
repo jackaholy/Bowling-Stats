@@ -78,6 +78,27 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+a.button {
+  display: inline-block;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 0.35rem 0.8rem;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.button:hover {
+  background: var(--surface-2);
+}
+a.button.primary {
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
+  color: #fff;
+}
+a.button.primary:hover {
+  background: var(--accent);
+}
 button.primary {
   background: var(--accent-ink);
   border-color: var(--accent-ink);
@@ -141,6 +162,14 @@ h3 {
 .topbar .brand {
   font-weight: 600;
   margin-right: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.topbar .brand:hover,
+.topbar .brand[aria-current='page'] {
+  background: var(--surface-2);
 }
 .topbar nav {
   display: flex;
@@ -622,4 +651,67 @@ button.back:hover:not(:disabled) {
   margin-top: 0.2rem;
   color: var(--accent-ink);
   font-weight: 600;
+}
+
+/* Home */
+.home .callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: var(--warning-wash);
+}
+.home .welcome p {
+  max-width: 40rem;
+}
+.tile .value.small {
+  font-size: 1.15rem;
+  line-height: 2.3rem;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.card-head {
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+.card-head h2 {
+  margin: 0;
+}
+.card-head a,
+.home .action strong {
+  color: var(--accent-ink);
+}
+.card-head a {
+  text-decoration: none;
+}
+.card-head a:hover {
+  text-decoration: underline;
+}
+.home .action {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.home .action:hover,
+.home .action:focus-visible {
+  background: var(--surface-2);
+  border-color: var(--axis);
+}
+.home .action .secondary {
+  font-size: 0.85rem;
 }
