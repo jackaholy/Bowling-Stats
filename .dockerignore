@@ -1,0 +1,18 @@
+# Keep secrets and private data out of every image (see CLAUDE.md "Git and privacy").
+.env
+.env.*
+data/
+**/*.db
+**/*.heic
+**/*.HEIC
+
+.git/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.egg-info/
+**/node_modules/
+frontend/dist/
+.DS_Store
