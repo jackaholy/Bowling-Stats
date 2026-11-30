@@ -28,6 +28,8 @@ export interface Game {
   strikes: number | null
   spares: number | null
   open_frames: number | null
+  trashed_at: string | null // in the trash since then (UTC); null for every other game
+  deletes_at: string | null // when a game in the trash will be deleted for good
   missing_rolls: [number, number][]
   review_reasons: string[]
 }
@@ -129,7 +131,11 @@ export const api = {
   retry: (id: number) => request<GameDetail>(`/api/games/${id}/retry`, json('POST')),
   addManual: (playedOn: string, frames: Rolls) =>
     request<GameDetail>('/api/games', json('POST', { played_on: playedOn, frames })),
-  deleteGame: (id: number) => request<void>(`/api/games/${id}`, { method: 'DELETE' }),
+  trashGame: (id: number) => request<GameDetail>(`/api/games/${id}/trash`, json('POST')),
+  restoreGame: (id: number) => request<GameDetail>(`/api/games/${id}/restore`, json('POST')),
+  trash: () => request<Game[]>('/api/trash'),
+  /** Only for a game in the trash: deletes it for good, with its photo and readings. */
+  deleteForever: (id: number) => request<void>(`/api/games/${id}`, { method: 'DELETE' }),
   rematch: () => request<Game[]>('/api/games/rematch', json('POST')),
   aliases: () => request<Alias[]>('/api/aliases'),
   addAlias: (name: string, confirm: boolean) =>
