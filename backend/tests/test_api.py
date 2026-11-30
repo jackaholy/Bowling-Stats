@@ -159,6 +159,7 @@ def test_manual_games(api: TestClient) -> None:
     assert created.status_code == 201
     game = created.json()
     assert (game["status"], game["total"]) == ("manual", 300)
+    assert (game["strikes"], game["spares"], game["open_frames"]) == (12, 0, 0)
 
     invalid = {"played_on": "2025-01-01", "frames": [["6", "5"]] + NINES[1:]}
     assert api.post("/api/games", json=invalid).status_code == 422
@@ -208,6 +209,27 @@ def test_list_games_by_status(api: TestClient) -> None:
     upload(api, make_jpeg((9, 9, 9)), "b")  # no date -> review
     assert [g["photo_name"] for g in api.get("/api/games?status=needs_review").json()] == ["b"]
     assert len(api.get("/api/games").json()) == 2
+
+
+def test_games_include_counts(api: TestClient) -> None:
+    spares = [["5", "/"]] * 9 + [["5", "/", "5"]]
+    api.post("/api/games", json={"played_on": "2025-01-01", "frames": spares})
+    api.post("/api/games", json={"played_on": "2025-01-02", "frames": NINES})
+    games = api.get("/api/games").json()
+    assert [(g["strikes"], g["spares"], g["open_frames"]) for g in games] == [
+        (0, 10, 0),
+        (0, 0, 10),
+    ]
+
+
+@pytest.mark.parametrize(
+    "fake_claude", [FakeAnthropic(reading("Jack", frames=[["9", None]] + NINES[1:]))]
+)
+def test_unscorable_games_have_no_counts(api: TestClient) -> None:
+    add_alias(api, "Jack")
+    game = upload(api, make_jpeg(taken=TAKEN))["game"]
+    assert game["total"] is None
+    assert (game["strikes"], game["spares"], game["open_frames"]) == (None, None, None)
 
 
 def test_root_redirects_to_api_docs(api: TestClient) -> None:
