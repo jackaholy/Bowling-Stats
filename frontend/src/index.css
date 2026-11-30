@@ -567,3 +567,59 @@ h3 {
   border-radius: 6px;
   background: var(--surface-2);
 }
+
+/* Opening one game: from the trend chart, the Stats table, and skipped photos */
+button.back {
+  align-self: flex-start;
+  border-color: transparent;
+  background: none;
+  color: var(--accent-ink);
+  padding-left: 0;
+}
+button.back:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.trend-chart .recharts-wrapper {
+  cursor: pointer;
+}
+.chart-tooltip .hint {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+}
+.data-table a {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.data-table a:hover {
+  text-decoration: underline;
+}
+.data-table tr.clickable {
+  cursor: pointer;
+}
+.thumb-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.thumb-link:hover,
+.thumb-link:focus-visible {
+  background: var(--surface-2);
+  border-color: var(--axis);
+}
+.thumb-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.85rem;
+}
+.thumb-action {
+  margin-top: 0.2rem;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
