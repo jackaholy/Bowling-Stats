@@ -76,7 +76,7 @@ Null handling: a frame's running total is null if any roll it needs is null, inc
 - `BOWLING_DATABASE_URL` overrides the database location (tests use a temp file).
 
 ## Frontend (`frontend/`)
-- Vite 6 (Node 20.18 is too old for Vite 7), React 19, TypeScript strict, Recharts 2. Pages: Review, Stats, All games, Add game, Upload, Your names (hash routes like `#stats`).
+- Vite 6 (Node 20.18 is too old for Vite 7), React 19, TypeScript strict, Recharts 2. Pages: Home (the default; the "Bowling Stats" name links to it), Review, Stats, All games, Add game, Upload, Your names (hash routes like `#stats`). One game opens at `#game/<id>`, which shows the same `GameEditor` as Review and All games; link to it with `gameHref` from `src/routes.ts`.
 - `src/api.ts` mirrors `backend/app/schemas.py`; keep them in sync. The frontend never computes scores: it shows the backend's, and greys them out ("Save to recompute") while rolls are edited.
 - Chart colors follow the dataviz reference palette (`src/index.css` tokens, light and dark). Recharts needs real color values, so `useThemeColors` reads the CSS tokens.
 
