@@ -38,6 +38,8 @@ class GameOut(BaseModel):
     strikes: int | None
     spares: int | None
     open_frames: int | None
+    trashed_at: datetime | None  # in the trash since then; None for every other game
+    deletes_at: datetime | None  # when a game in the trash will be deleted for good
     missing_rolls: list[tuple[int, int]]  # (frame, ball) of each unreadable roll
     review_reasons: list[str]
 
