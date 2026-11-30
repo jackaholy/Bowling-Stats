@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type Stats } from '../api'
 import TrendChart from '../components/TrendChart'
+import { gameHref, openGame } from '../routes'
 
 const pct = (rate: number | null) => (rate === null ? '—' : `${(rate * 100).toFixed(1)}%`)
 
@@ -94,9 +95,13 @@ export default function StatsPage() {
               </thead>
               <tbody>
                 {stats.trend.map((point, i) => (
-                  <tr key={point.game_id}>
+                  <tr key={point.game_id} className="clickable" onClick={() => openGame(point.game_id)}>
                     <td className="muted">{i + 1}</td>
-                    <td>{formatDate(point.played_on)}</td>
+                    <td>
+                      <a href={gameHref(point.game_id)} onClick={(e) => e.stopPropagation()}>
+                        {formatDate(point.played_on)}
+                      </a>
+                    </td>
                     <td className="num score">{point.total}</td>
                     <td className="num">{point.rolling_average.toFixed(1)}</td>
                   </tr>
