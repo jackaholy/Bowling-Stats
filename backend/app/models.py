@@ -58,7 +58,8 @@ class Photo(SQLModel, table=True):
 
 
 class Extraction(SQLModel, table=True):
-    """One Claude reading of a photo, kept forever so the original reading is never lost."""
+    """One Claude reading of a photo, kept so the original reading is never lost. It goes only
+    when its game is deleted for good, together with the photo."""
 
     id: int | None = Field(default=None, primary_key=True)
     photo_id: int = Field(foreign_key="photo.id", index=True)
@@ -89,3 +90,6 @@ class Game(SQLModel, table=True):
     review_reasons: list[str] = Field(default_factory=list, sa_type=sa.JSON)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"onupdate": utc_now})
+    # In the trash since then: hidden everywhere except the Trash page, and deleted for good
+    # (with its photo and readings) after games.TRASH_DAYS. Status is kept for a restore.
+    trashed_at: datetime | None = Field(default=None, index=True)
