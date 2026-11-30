@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { api, type GameDetail, type GameEdit } from '../api'
+import { formatDay } from '../format'
 import { FRAMES, rollsToSlots, slotsToRolls, type Slots } from '../frames'
 import FrameGrid from './FrameGrid'
 import StatusChip from './StatusChip'
 
 interface Props {
   gameId: number
-  /** Called with the updated game after every change, so lists can refresh. */
+  /** Called with the updated game after every change (including moving it to or from the
+   * trash: check `trashed_at`), so lists can refresh. */
   onChanged: (game: GameDetail) => void
+  /** Called once a game in the trash is deleted for good. */
   onDeleted: (gameId: number) => void
 }
 
@@ -61,6 +64,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
   const rollsChanged = JSON.stringify(draft.slots) !== JSON.stringify(saved.slots)
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const isManual = game.status === 'manual'
+  // A game in the trash is read-only until it's restored.
+  const trashed = game.trashed_at !== null
   const canRetry = game.photo_id !== null && !['verified', 'manual'].includes(game.status)
 
   async function run(label: string, action: () => Promise<GameDetail | void>) {
@@ -118,6 +123,37 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
           ))}
         </ul>
       )}
+      {trashed && game.deletes_at && (
+        <div className="trash-banner">
+          <span>
+            <strong>In the trash.</strong> It doesn't count towards your stats, and it will be
+            deleted for good on {formatDay(game.deletes_at)}.
+          </span>
+          <span className="row">
+            <button
+              className="primary"
+              disabled={busy !== null}
+              onClick={() => run('restore', () => api.restoreGame(game.id))}
+            >
+              {busy === 'restore' ? 'Restoring…' : 'Restore'}
+            </button>
+            <button
+              className="danger"
+              disabled={busy !== null}
+              onClick={() => {
+                if (window.confirm('Delete this game for good? This can’t be undone.')) {
+                  void run('delete', async () => {
+                    await api.deleteForever(game.id)
+                    onDeleted(game.id)
+                  })
+                }
+              }}
+            >
+              Delete forever
+            </button>
+          </span>
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
 
       <div className="editor-top">
@@ -141,7 +177,7 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
                         <td className="muted">{row.matches_alias ? 'your name' : ''}</td>
                         <td style={{ textAlign: 'right' }}>
                           <button
-                            disabled={busy !== null}
+                            disabled={busy !== null || trashed}
                             onClick={() =>
                               run('pick', () =>
                                 api.pickRow(game.id, row.index, saveAlias && !row.matches_alias),
@@ -172,6 +208,7 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
             Date played
             <input
               type="date"
+              disabled={trashed}
               value={draft.playedOn}
               onChange={(e) => setDraft({ ...draft, playedOn: e.target.value })}
             />
@@ -184,12 +221,14 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
       ) : (
         <FrameGrid
           slots={draft.slots}
-          onSlotsChange={(slots) => setDraft({ ...draft, slots })}
+          onSlotsChange={trashed ? undefined : (slots) => setDraft({ ...draft, slots })}
           scores={game.scores}
           stale={rollsChanged}
           printed={isManual ? undefined : draft.printed}
           printedTotal={draft.printedTotal}
-          onPrintedChange={(printed, printedTotal) => setDraft({ ...draft, printed, printedTotal })}
+          onPrintedChange={
+            trashed ? undefined : (printed, printedTotal) => setDraft({ ...draft, printed, printedTotal })
+          }
           missing={game.missing_rolls}
           marks={game.marks}
         />
@@ -200,51 +239,45 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
         </p>
       )}
 
-      <div className="row">
-        <button className="primary" disabled={!dirty || busy !== null} onClick={save}>
-          {busy === 'save' ? 'Saving…' : 'Save and re-check'}
-        </button>
-        {dirty && (
-          <button disabled={busy !== null} onClick={() => setDraft(saved)}>
-            Undo changes
+      {!trashed && (
+        <div className="row">
+          <button className="primary" disabled={!dirty || busy !== null} onClick={save}>
+            {busy === 'save' ? 'Saving…' : 'Save and re-check'}
           </button>
-        )}
-        {game.photo_id !== null &&
-          (game.status === 'skipped' ? (
-            <button disabled={busy !== null} onClick={() => run('unskip', () => api.unskip(game.id))}>
-              Unskip
+          {dirty && (
+            <button disabled={busy !== null} onClick={() => setDraft(saved)}>
+              Undo changes
             </button>
-          ) : (
-            <button disabled={busy !== null} onClick={() => run('skip', () => api.skip(game.id))}>
-              Skip this game
+          )}
+          {game.photo_id !== null &&
+            (game.status === 'skipped' ? (
+              <button disabled={busy !== null} onClick={() => run('unskip', () => api.unskip(game.id))}>
+                Unskip
+              </button>
+            ) : (
+              <button disabled={busy !== null} onClick={() => run('skip', () => api.skip(game.id))}>
+                Skip this game
+              </button>
+            ))}
+          {canRetry && (
+            <button
+              disabled={busy !== null}
+              title="Calls Claude again; costs about $0.05"
+              onClick={() => run('retry', () => api.retry(game.id))}
+            >
+              {busy === 'retry' ? 'Reading…' : 'Read photo again (~$0.05)'}
             </button>
-          ))}
-        {canRetry && (
+          )}
           <button
+            className="danger push-right"
             disabled={busy !== null}
-            title="Calls Claude again; costs about $0.05"
-            onClick={() => run('retry', () => api.retry(game.id))}
+            title="Hides the game everywhere; restore it from Trash within 30 days"
+            onClick={() => run('trash', () => api.trashGame(game.id))}
           >
-            {busy === 'retry' ? 'Reading…' : 'Read photo again (~$0.05)'}
+            {busy === 'trash' ? 'Moving…' : 'Move to trash'}
           </button>
-        )}
-        {isManual && (
-          <button
-            className="danger"
-            disabled={busy !== null}
-            onClick={() => {
-              if (window.confirm('Delete this hand-entered game?')) {
-                void run('delete', async () => {
-                  await api.deleteGame(game.id)
-                  onDeleted(game.id)
-                })
-              }
-            }}
-          >
-            Delete
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
