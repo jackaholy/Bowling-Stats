@@ -1,7 +1,8 @@
 """HTTP API under /api. Local-only, single user, no login. The frontend reaches it through the
 Vite proxy, so there is no CORS. The Anthropic key never leaves the server."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any
@@ -19,12 +20,19 @@ from app.games import (
     GameRuleError,
     alias_keys,
     check_manual_rolls,
+    check_not_trashed,
+    delete_forever,
+    deletes_at,
+    move_to_trash,
     ordered_games,
     pick_row,
+    purge_trash,
     reading_for,
     recheck,
     rematch_unmatched,
+    restore,
     skip,
+    trashed_games,
     unskip,
 )
 from app.importer import apply_reading, import_photo, read_photo, stored_jpeg
@@ -56,7 +64,14 @@ def create_app(
     client: anthropic.Anthropic | None = None,
 ) -> FastAPI:
     """Tests pass a temp engine, data dir and fake client; `app.main` uses the defaults."""
-    app = FastAPI(title="Bowling Stats")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Games past their time in the trash go on startup, and again whenever a list loads.
+        with Session(app.state.engine) as session:
+            purge_trash(session, app.state.data_dir)
+        yield
+
+    app = FastAPI(title="Bowling Stats", lifespan=lifespan)
     app.state.engine = engine or make_engine()
     app.state.data_dir = data_dir or DATA_DIR
     app.state.client = client  # created on first use, so the app starts without an API key
@@ -84,6 +99,13 @@ def _get_game(session: Session, game_id: int) -> Game:
     game = session.get(Game, game_id)
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no game {game_id}")
+    return game
+
+
+def _live_game(session: Session, game_id: int) -> Game:
+    """A game that may be changed: not in the trash."""
+    game = _get_game(session, game_id)
+    _apply_rule(lambda: check_not_trashed(game))
     return game
 
 
@@ -121,6 +143,8 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
         "strikes": counts.strikes if counts else None,
         "spares": counts.spares if counts else None,
         "open_frames": counts.open_frames if counts else None,
+        "trashed_at": game.trashed_at,
+        "deletes_at": deletes_at(game),
         "missing_rolls": missing_rolls(game.frames) if game.frames is not None else [],
         "review_reasons": game.review_reasons,
     }
@@ -184,8 +208,12 @@ def _add_routes(app: FastAPI) -> None:
     # --- games --------------------------------------------------------------------------------
 
     @app.get("/api/games")
-    def list_games(session: SessionDep, status: GameStatus | None = None) -> list[GameOut]:
-        """All games in play order (date, then capture time), optionally of one status."""
+    def list_games(
+        request: Request, session: SessionDep, status: GameStatus | None = None
+    ) -> list[GameOut]:
+        """All games in play order (date, then capture time), optionally of one status.
+        Games in the trash are left out."""
+        purge_trash(session, request.app.state.data_dir)
         games = ordered_games(session, (status,) if status else None)
         return [GameOut(**_game_out(session, game)) for game in games]
 
@@ -196,7 +224,7 @@ def _add_routes(app: FastAPI) -> None:
     @app.patch("/api/games/{game_id}")
     def edit_game(session: SessionDep, game_id: int, edit: GameEdit) -> GameDetail:
         """Change rolls, flags, date or printed totals. Claude's original reading is kept."""
-        game = _get_game(session, game_id)
+        game = _live_game(session, game_id)
         fields = edit.model_fields_set
         if game.status is GameStatus.MANUAL and fields & {"printed_cumulative", "printed_total"}:
             raise HTTPException(
@@ -227,21 +255,21 @@ def _add_routes(app: FastAPI) -> None:
     @app.post("/api/games/{game_id}/pick-row")
     def pick_game_row(session: SessionDep, game_id: int, pick: PickRow) -> GameDetail:
         """Use this row as the user's (confirms a match by a name a friend might use)."""
-        game = _get_game(session, game_id)
+        game = _live_game(session, game_id)
         _apply_rule(lambda: pick_row(session, game, pick.row_index, pick.save_alias))
         _save(session, game)
         return _game_detail(session, game)
 
     @app.post("/api/games/{game_id}/skip")
     def skip_game(session: SessionDep, game_id: int) -> GameDetail:
-        game = _get_game(session, game_id)
+        game = _live_game(session, game_id)
         _apply_rule(lambda: skip(game))
         _save(session, game)
         return _game_detail(session, game)
 
     @app.post("/api/games/{game_id}/unskip")
     def unskip_game(session: SessionDep, game_id: int) -> GameDetail:
-        game = _get_game(session, game_id)
+        game = _live_game(session, game_id)
         unskip(session, game)
         _save(session, game)
         return _game_detail(session, game)
@@ -251,7 +279,7 @@ def _add_routes(app: FastAPI) -> None:
         request: Request, session: SessionDep, client: ClientDep, game_id: int
     ) -> GameDetail:
         """Read the photo with Claude again (~$0.05). Replaces the rolls, keeps old readings."""
-        game = _get_game(session, game_id)
+        game = _live_game(session, game_id)
         if game.photo_id is None or game.status in COUNTED:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "only unverified photo games can be read again"
@@ -273,14 +301,35 @@ def _add_routes(app: FastAPI) -> None:
         _save(session, game)
         return _game_detail(session, game)
 
-    @app.delete("/api/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
-    def delete_manual_game(session: SessionDep, game_id: int) -> Response:
-        """Only hand-entered games can be deleted; photo games are skipped instead."""
+    # --- trash --------------------------------------------------------------------------------
+
+    @app.post("/api/games/{game_id}/trash")
+    def trash_game(session: SessionDep, game_id: int) -> GameDetail:
+        """Move any game to the trash. It is deleted for good after TRASH_DAYS."""
         game = _get_game(session, game_id)
-        if game.status is not GameStatus.MANUAL:
-            raise HTTPException(status.HTTP_409_CONFLICT, "skip photo games instead of deleting")
-        session.delete(game)
-        session.commit()
+        _apply_rule(lambda: move_to_trash(game))
+        _save(session, game)
+        return _game_detail(session, game)
+
+    @app.post("/api/games/{game_id}/restore")
+    def restore_game(session: SessionDep, game_id: int) -> GameDetail:
+        """Take a game out of the trash, with the status it had."""
+        game = _get_game(session, game_id)
+        _apply_rule(lambda: restore(game))
+        _save(session, game)
+        return _game_detail(session, game)
+
+    @app.get("/api/trash")
+    def list_trash(request: Request, session: SessionDep) -> list[GameOut]:
+        """Games in the trash, most recently trashed first."""
+        purge_trash(session, request.app.state.data_dir)
+        return [GameOut(**_game_out(session, game)) for game in trashed_games(session)]
+
+    @app.delete("/api/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_game(request: Request, session: SessionDep, game_id: int) -> Response:
+        """Delete a game in the trash for good, with its photo and Claude's readings of it."""
+        game = _get_game(session, game_id)
+        _apply_rule(lambda: delete_forever(session, game, request.app.state.data_dir))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # --- aliases ------------------------------------------------------------------------------
