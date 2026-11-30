@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -7,9 +8,12 @@ import pytest
 from conftest import FakeAnthropic, make_jpeg
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlmodel import Session
 
 from app.api import create_app
 from app.board import BallReading, BoardReading, FrameReading, RowReading
+from app.games import move_to_trash, purge_trash
+from app.models import Game
 
 NINES: list[list[str | None]] = [["9", "-"]] * 10
 NINES_TOTALS: list[int | None] = [9 * n for n in range(1, 11)]
@@ -166,13 +170,73 @@ def test_manual_games(api: TestClient) -> None:
     unscorable = {"played_on": "2025-01-01", "frames": [["9", None]] + NINES[1:]}
     assert "fill in" in api.post("/api/games", json=unscorable).json()["detail"]
 
+    assert api.post(f"/api/games/{game['id']}/trash").status_code == 200
     assert api.delete(f"/api/games/{game['id']}").status_code == 204
     assert api.get(f"/api/games/{game['id']}").status_code == 404
 
 
-def test_photo_games_cannot_be_deleted(api: TestClient) -> None:
+def test_trash_hides_a_game_until_restored(api: TestClient) -> None:
+    add_alias(api, "Jack")
     game = upload(api, make_jpeg(taken=TAKEN))["game"]
-    assert api.delete(f"/api/games/{game['id']}").status_code == 409
+    trashed = api.post(f"/api/games/{game['id']}/trash").json()
+    trashed_at = datetime.fromisoformat(trashed["trashed_at"])
+    assert datetime.fromisoformat(trashed["deletes_at"]) - trashed_at == timedelta(days=30)
+    assert trashed["status"] == "verified"  # kept for the restore
+
+    assert api.get("/api/games").json() == []
+    assert api.get("/api/stats").json()["games_played"] == 0
+    assert [g["id"] for g in api.get("/api/trash").json()] == [game["id"]]
+    assert api.get(f"/api/games/{game['id']}").status_code == 200  # still viewable
+    edit = api.patch(f"/api/games/{game['id']}", json={"played_on": "2024-01-01"})
+    assert edit.status_code == 409
+    assert api.post(f"/api/games/{game['id']}/skip").status_code == 409
+    assert api.post(f"/api/games/{game['id']}/trash").status_code == 409  # already there
+
+    restored = api.post(f"/api/games/{game['id']}/restore").json()
+    assert (restored["status"], restored["trashed_at"], restored["deletes_at"]) == (
+        "verified",
+        None,
+        None,
+    )
+    assert api.get("/api/trash").json() == []
+    assert api.get("/api/stats").json()["games_played"] == 1
+    assert api.post(f"/api/games/{game['id']}/restore").status_code == 409
+
+
+def test_delete_forever_removes_the_photo_and_readings(
+    api: TestClient, tmp_path: Path, fake_claude: FakeAnthropic
+) -> None:
+    photo = make_jpeg(taken=TAKEN)
+    game = upload(api, photo)["game"]
+    assert api.delete(f"/api/games/{game['id']}").status_code == 409  # trash it first
+    stored = list((tmp_path / "photos").iterdir())
+    assert len(stored) == 1
+
+    api.post(f"/api/games/{game['id']}/trash")
+    assert api.delete(f"/api/games/{game['id']}").status_code == 204
+    assert api.get(f"/api/games/{game['id']}").status_code == 404
+    assert api.get(f"/api/photos/{game['photo_id']}/image").status_code == 404
+    assert not stored[0].exists()
+
+    again = upload(api, photo)  # no longer a duplicate: read as a new photo
+    assert again["duplicate"] is False
+    assert len(fake_claude.calls) == 2
+
+
+def test_trash_empties_itself_after_30_days(api: TestClient, engine: Engine) -> None:
+    body = {"played_on": "2025-01-01", "frames": NINES}
+    kept, expired = (api.post("/api/games", json=body).json() for _ in range(2))
+    now = datetime.now(UTC)
+    with Session(engine) as session:
+        for game_id, days_ago in ((kept["id"], 29), (expired["id"], 30)):
+            game = session.get(Game, game_id)
+            assert game is not None
+            move_to_trash(game, now - timedelta(days=days_ago))
+            session.add(game)
+        session.commit()
+        assert purge_trash(session, Path("unused"), now) == 1
+    assert [g["id"] for g in api.get("/api/trash").json()] == [kept["id"]]
+    assert api.get(f"/api/games/{expired['id']}").status_code == 404
 
 
 def test_aliases(api: TestClient) -> None:
