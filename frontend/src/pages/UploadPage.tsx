@@ -65,20 +65,28 @@ export default function UploadPage({ onGamesChanged }: { onGamesChanged: () => v
               {running ? 'Importing…' : `Import ${waiting} photo(s) (up to ~$${(waiting * COST_PER_PHOTO).toFixed(2)})`}
             </button>
           </div>
-          <table className="data-table" style={{ width: '100%' }}>
-            <tbody>
-              {items.map((item, i) => (
-                <tr key={`${item.file.name}-${i}`}>
-                  <td>{item.file.name}</td>
-                  <td style={{ textAlign: 'left' }} className={item.state === 'error' ? 'error' : 'secondary'}>
-                    {item.state === 'waiting' && 'waiting'}
-                    {item.state === 'reading' && 'reading…'}
-                    {(item.state === 'done' || item.state === 'error') && item.result}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Photo</th>
+                  <th scope="col">Result</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {items.map((item, i) => (
+                  <tr key={`${item.file.name}-${i}`}>
+                    <td>{item.file.name}</td>
+                    <td className={item.state === 'error' ? 'error' : 'secondary'}>
+                      {item.state === 'waiting' && 'waiting'}
+                      {item.state === 'reading' && 'reading…'}
+                      {(item.state === 'done' || item.state === 'error') && item.result}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </div>
