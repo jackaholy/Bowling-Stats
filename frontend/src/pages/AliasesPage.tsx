@@ -64,50 +64,54 @@ export default function AliasesPage({ onGamesChanged }: { onGamesChanged: () => 
       {message && <p className="secondary">{message}</p>}
       {error && <p className="error">{error}</p>}
       {aliases && (
-        <table className="data-table" style={{ width: '100%' }}>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th style={{ textAlign: 'left' }}>Confirm each game</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {aliases.map((alias) => (
-              <tr key={alias.id}>
-                <td>{alias.name}</td>
-                <td style={{ textAlign: 'left' }}>
-                  <input
-                    type="checkbox"
-                    checked={alias.confirm}
-                    aria-label={`Confirm each game matched by ${alias.name}`}
-                    onChange={(e) =>
-                      void attempt(async () => {
-                        await api.setAliasConfirm(alias.id, e.target.checked)
-                        load()
-                      })
-                    }
-                  />
-                </td>
-                <td>
-                  <button
-                    className="danger"
-                    onClick={() => {
-                      if (window.confirm(`Remove ${alias.name} from your names?`)) {
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Confirm each game</th>
+                <th scope="col" className="actions">
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {aliases.map((alias) => (
+                <tr key={alias.id}>
+                  <td>{alias.name}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={alias.confirm}
+                      aria-label={`Confirm each game matched by ${alias.name}`}
+                      onChange={(e) =>
                         void attempt(async () => {
-                          await api.deleteAlias(alias.id)
+                          await api.setAliasConfirm(alias.id, e.target.checked)
                           load()
                         })
                       }
-                    }}
-                  >
-                    Remove
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    />
+                  </td>
+                  <td className="actions">
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        if (window.confirm(`Remove ${alias.name} from your names?`)) {
+                          void attempt(async () => {
+                            await api.deleteAlias(alias.id)
+                            load()
+                          })
+                        }
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )
