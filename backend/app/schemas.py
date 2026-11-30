@@ -34,6 +34,10 @@ class GameOut(BaseModel):
     printed_total: int | None
     scores: list[int | None] | None  # running totals computed from the rolls
     total: int | None
+    # Per-game counts from stats.game_counts; None until the total is known.
+    strikes: int | None
+    spares: int | None
+    open_frames: int | None
     missing_rolls: list[tuple[int, int]]  # (frame, ball) of each unreadable roll
     review_reasons: list[str]
 
