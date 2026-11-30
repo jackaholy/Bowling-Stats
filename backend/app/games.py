@@ -1,16 +1,21 @@
-"""Game rules that need the database: status checks, duplicates, ordering, and row matching."""
+"""Game rules that need the database: status checks, duplicates, ordering, row matching, and
+the trash."""
+
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from sqlmodel import Session, col, select
 
 from app.board import BoardReading, GameDraft, draft_for_row, read_board, verify
 from app.extraction import reading_from_raw
-from app.models import Alias, Extraction, Game, GameStatus, Photo, alias_key
+from app.models import Alias, Extraction, Game, GameStatus, Photo, alias_key, utc_now
 from app.scoring import FRAMES, InvalidGameError, game_total, validate
 from app.scoring import Game as Rolls
 
 COUNTED = (GameStatus.VERIFIED, GameStatus.MANUAL)
 UNCONFIRMED = "matched by the name"  # a confirm-name match stays in review until the row is picked
 PICK_ROW = "pick which row is you"
+TRASH_DAYS = 30  # a game in the trash is deleted for good this long after it was moved there
 
 
 class GameRuleError(ValueError):
@@ -62,6 +67,7 @@ def find_duplicate(session: Session, game: Game) -> Game | None:
             Game.played_on == game.played_on,
             Game.id != game.id,
             Game.status != GameStatus.SKIPPED,
+            col(Game.trashed_at).is_(None),
         )
     )
     return next((other for other in candidates if other.frames == game.frames), None)
@@ -75,6 +81,7 @@ def rematch_unmatched(session: Session) -> list[Game]:
             Game.status == GameStatus.NEEDS_REVIEW,
             col(Game.frames).is_(None),
             col(Game.extraction_id).is_not(None),
+            col(Game.trashed_at).is_(None),
         )
     ).all()
     keys, confirm = alias_keys(session), confirm_keys(session)
@@ -92,8 +99,9 @@ def rematch_unmatched(session: Session) -> list[Game]:
 
 
 def ordered_games(session: Session, statuses: tuple[GameStatus, ...] | None = None) -> list[Game]:
-    """Play order: editable date, then capture time on the same day, then game ID."""
-    statement = select(Game).join(Photo, isouter=True)
+    """Play order: editable date, then capture time on the same day, then game ID.
+    Games in the trash are left out."""
+    statement = select(Game).join(Photo, isouter=True).where(col(Game.trashed_at).is_(None))
     if statuses is not None:
         statement = statement.where(col(Game.status).in_(statuses))
     statement = statement.order_by(
@@ -149,7 +157,7 @@ def pick_row(session: Session, game: Game, row_index: int, save_alias: bool) -> 
 
 def skip(game: Game) -> None:
     if game.photo_id is None:
-        raise GameRuleError("manual games can be deleted instead of skipped")
+        raise GameRuleError("manual games can be moved to the trash instead of skipped")
     game.status = GameStatus.SKIPPED
 
 
@@ -170,3 +178,81 @@ def check_manual_rolls(frames: Rolls) -> None:
         raise GameRuleError(f"the rolls don't form a valid game ({error})") from error
     if game_total(frames) is None:
         raise GameRuleError("fill in every roll that affects the score")
+
+
+# --- trash ---------------------------------------------------------------------------------------
+
+
+def deletes_at(game: Game) -> datetime | None:
+    """When a game in the trash will be deleted for good."""
+    return game.trashed_at + timedelta(days=TRASH_DAYS) if game.trashed_at else None
+
+
+def check_not_trashed(game: Game) -> None:
+    """Games in the trash can be looked at, restored or deleted, but not changed."""
+    if game.trashed_at is not None:
+        raise GameRuleError("restore this game from the trash first")
+
+
+def move_to_trash(game: Game, now: datetime | None = None) -> None:
+    """Any game can go to the trash. Its status is kept, so a restore puts it back as it was."""
+    check_not_trashed(game)
+    game.trashed_at = now or utc_now()
+
+
+def restore(game: Game) -> None:
+    if game.trashed_at is None:
+        raise GameRuleError("this game isn't in the trash")
+    game.trashed_at = None
+
+
+def trashed_games(session: Session) -> list[Game]:
+    """Games in the trash, most recently trashed first."""
+    statement = (
+        select(Game)
+        .where(col(Game.trashed_at).is_not(None))
+        .order_by(col(Game.trashed_at).desc(), col(Game.id).desc())
+    )
+    return list(session.exec(statement).all())
+
+
+def delete_forever(session: Session, game: Game, data_dir: Path) -> None:
+    """Delete a game in the trash now, rather than waiting for TRASH_DAYS."""
+    if game.trashed_at is None:
+        raise GameRuleError("move this game to the trash first")
+    path = _delete_game(session, game)
+    session.commit()
+    _delete_files(data_dir, [path])  # only once the database no longer points at it
+
+
+def purge_trash(session: Session, data_dir: Path, now: datetime | None = None) -> int:
+    """Delete for good every game that has been in the trash for TRASH_DAYS. Returns how many."""
+    cutoff = (now or utc_now()) - timedelta(days=TRASH_DAYS)
+    expired = session.exec(
+        select(Game).where(col(Game.trashed_at).is_not(None), col(Game.trashed_at) <= cutoff)
+    ).all()
+    paths = [_delete_game(session, game) for game in expired]
+    session.commit()
+    _delete_files(data_dir, paths)
+    return len(expired)
+
+
+def _delete_game(session: Session, game: Game) -> str | None:
+    """Delete a game and, for a photo game, its photo and every Claude reading of it, so the
+    same photo can be imported again later. Returns the stored JPEG's path to remove."""
+    photo = session.get(Photo, game.photo_id) if game.photo_id is not None else None
+    session.delete(game)
+    session.flush()  # the game points at its photo and reading, so it goes first
+    if photo is None:
+        return None
+    for extraction in session.exec(select(Extraction).where(Extraction.photo_id == photo.id)):
+        session.delete(extraction)
+    session.flush()
+    session.delete(photo)
+    return photo.stored_path
+
+
+def _delete_files(data_dir: Path, paths: list[str | None]) -> None:
+    for path in paths:
+        if path is not None:
+            (data_dir / path).unlink(missing_ok=True)
