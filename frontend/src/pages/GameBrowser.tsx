@@ -67,6 +67,9 @@ export default function GameBrowser({ review, onGamesChanged }: Props) {
   const [to, setTo] = useState('')
   const [selected, setSelected] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** The game just moved to the trash, so it can be put back with one click. */
+  const [trashed, setTrashed] = useState<GameDetail | null>(null)
+  const [undoError, setUndoError] = useState<string | null>(null)
 
   const load = useCallback(() => {
     api.games().then(setGames, (e: Error) => setError(e.message))
@@ -91,14 +94,37 @@ export default function GameBrowser({ review, onGamesChanged }: Props) {
     if (selected === null && shown.length > 0) setSelected(shown[0].id)
   }, [selected, shown])
 
+  /** Select the game after this one in the list (or before it, at the end). */
+  function selectNextAfter(gameId: number) {
+    const index = shown.findIndex((g) => g.id === gameId)
+    const next = shown[index + 1] ?? shown[index - 1]
+    setSelected(next && next.id !== gameId ? next.id : null)
+  }
+
   function changed(game: GameDetail) {
     onGamesChanged()
+    if (game.trashed_at !== null) {
+      setGames((current) => current?.filter((g) => g.id !== game.id) ?? null)
+      selectNextAfter(game.id)
+      setTrashed(game)
+      setUndoError(null)
+      return
+    }
     setGames((current) => current?.map((g) => (g.id === game.id ? game : g)) ?? null)
-    if (review && !REVIEW.includes(game.status)) {
-      // Resolved: move on to the next game in the queue.
-      const index = shown.findIndex((g) => g.id === game.id)
-      const next = shown[index + 1] ?? shown[index - 1]
-      setSelected(next && next.id !== game.id ? next.id : null)
+    // Resolved: move on to the next game in the queue.
+    if (review && !REVIEW.includes(game.status)) selectNextAfter(game.id)
+  }
+
+  async function undoTrash() {
+    if (!trashed) return
+    try {
+      const game = await api.restoreGame(trashed.id)
+      setTrashed(null)
+      onGamesChanged()
+      load()
+      setSelected(game.id)
+    } catch (e) {
+      setUndoError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -195,6 +221,20 @@ export default function GameBrowser({ review, onGamesChanged }: Props) {
             </>
           )}
         </div>
+        {trashed && (
+          <div className="undo-notice" role="status">
+            <span>
+              Moved to the trash:{' '}
+              <span className="secondary">
+                {trashed.total ?? 'no score'} · {trashed.played_on ?? 'no date'}
+              </span>
+            </span>
+            <button className="link" onClick={() => void undoTrash()}>
+              Undo
+            </button>
+            {undoError && <span className="error">{undoError}</span>}
+          </div>
+        )}
         {shown.length === 0 ? (
           <p className="muted" style={{ padding: '0 0.75rem' }}>
             {review
