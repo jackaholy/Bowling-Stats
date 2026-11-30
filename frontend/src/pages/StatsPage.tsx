@@ -1,23 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, type Stats } from '../api'
 import TrendChart from '../components/TrendChart'
+import { formatDate } from '../format'
 import { gameHref, openGame } from '../routes'
 
 const pct = (rate: number | null) => (rate === null ? '—' : `${(rate * 100).toFixed(1)}%`)
-
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-})
-
-/** "2024-03-12" -> "Tue, Mar 12, 2024". Built from parts so it stays the local calendar day. */
-function formatDate(playedOn: string | null): string {
-  if (!playedOn) return '—'
-  const [year, month, day] = playedOn.split('-').map(Number)
-  return dateFormat.format(new Date(year, month - 1, day))
-}
 
 export default function StatsPage() {
   const [stats, setStats] = useState<Stats | null>(null)
