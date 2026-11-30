@@ -66,22 +66,28 @@ Null handling: a frame's running total is null if any roll it needs is null, inc
 - Accuracy script (outside pytest, costs API money) runs extraction on the fixture photos and reports accuracy.
 - Set up Alembic migrations before the first real import.
 - Frontend calls the backend through a Vite proxy (no CORS).
-- `app/api.py` holds every route; rules that need the database live in `app/games.py` so they stay testable. A game becomes `verified` again only through re-checking; a confirm-name match stays in review until the row is picked. Only manual games can be deleted; photo games are skipped.
+- `app/api.py` holds every route; rules that need the database live in `app/games.py` so they stay testable. A game becomes `verified` again only through re-checking; a confirm-name match stays in review until the row is picked.
 
 ## Database (`backend/app/models.py`)
-- Tables: `alias`, `photo`, `extraction` (Claude's raw response, kept forever), `game` (current rolls in `frames`, foul/split flags in `marks`).
+- Tables: `alias`, `photo`, `extraction` (Claude's raw response, kept until its game is deleted for good), `game` (current rolls in `frames`, foul/split flags in `marks`).
 - Store rolls and printed totals only; never store computed scores or stats.
 - The schema comes from Alembic migrations only, never `create_all`. SQLite foreign keys are switched on in `db.py`.
 - Our own timestamps are aware UTC; EXIF `captured_at` is naive (no time zone).
 - `BOWLING_DATABASE_URL` overrides the database location (tests use a temp file).
 
 ## Frontend (`frontend/`)
-- Vite 6 (Node 20.18 is too old for Vite 7), React 19, TypeScript strict, Recharts 2. Pages: Home (the default; the "Bowling Stats" name links to it), Review, Stats, All games, Add game, Upload, Your names (hash routes like `#stats`). One game opens at `#game/<id>`, which shows the same `GameEditor` as Review and All games; link to it with `gameHref` from `src/routes.ts`.
+- Vite 6 (Node 20.18 is too old for Vite 7), React 19, TypeScript strict, Recharts 2. Pages: Home (the default; the "Bowling Stats" name links to it), Review, Stats, All games, Add game, Upload, Your names, Trash (hash routes like `#stats`). One game opens at `#game/<id>`, which shows the same `GameEditor` as Review and All games; link to it with `gameHref` from `src/routes.ts`.
 - `src/api.ts` mirrors `backend/app/schemas.py`; keep them in sync. The frontend never computes scores: it shows the backend's, and greys them out ("Save to recompute") while rolls are edited.
 - Chart colors follow the dataviz reference palette (`src/index.css` tokens, light and dark). Recharts needs real color values, so `useThemeColors` reads the CSS tokens.
 
 ## Game statuses
 `pending` -> `verified` | `needs_review` | `skipped` | `manual` (entered by hand, no photo)
+
+## Trash (`backend/app/games.py`)
+- Any game can be moved to the trash: `trashed_at` is set and the status is kept, so a restore puts it back as it was. Skip is separate: it means "not my game", and the game stays listed.
+- Trashed games are left out of every list, stat, duplicate check and re-match, and can't be edited (409) until restored. `GET /api/trash` lists them.
+- Deleted for good on request (`DELETE /api/games/{id}`, only from the trash) or `TRASH_DAYS` (30) after trashing. Deleting for good removes the game, its photo row, every `extraction` of that photo, and the stored JPEG, so the photo can be imported again later.
+- No scheduler: `purge_trash` runs at startup and whenever the games or trash list loads. Expired games are hidden anyway, so the timing isn't visible.
 
 ## Stat definitions
 - Only verified and manual games count towards stats.
