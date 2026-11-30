@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { api, type Game, type GameDetail } from '../api'
 import FrameGrid from '../components/FrameGrid'
 import { rollsToSlots, slotsToRolls } from '../frames'
+import { gameHref } from '../routes'
 
-/** Enter a game by hand. Skipped photos (several of your names on one board) are shown
- * here so they're easy to copy from. */
+/** Enter a game by hand. Skipped photos (several of your names on one board) are listed
+ * here; each opens its game page to pick the right row, or to copy from. */
 export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => void }) {
   const [skipped, setSkipped] = useState<Game[]>([])
   const [slots, setSlots] = useState(rollsToSlots(null))
@@ -60,21 +61,24 @@ export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => 
 
       {skipped.length > 0 && (
         <div className="card">
-          <h2>Skipped photos to enter by hand</h2>
+          <h2>Skipped games</h2>
+          <p className="secondary" style={{ marginTop: 0 }}>
+            Open one to pick your row and fix its rolls, or copy it into the form above.
+          </p>
           <div className="thumbs">
             {skipped.map((game) => (
-              <figure key={game.id} style={{ margin: 0 }}>
+              <a key={game.id} className="thumb-link" href={gameHref(game.id)}>
                 {game.photo_id !== null && (
-                  <a href={api.photoUrl(game.photo_id)} target="_blank" rel="noreferrer">
-                    <img src={api.photoUrl(game.photo_id)} alt={`Skipped photo ${game.photo_name ?? ''}`} />
-                  </a>
+                  <img src={api.photoUrl(game.photo_id)} alt="" />
                 )}
-                <figcaption className="secondary" style={{ fontSize: '0.85rem' }}>
-                  {game.photo_name} · {game.played_on ?? 'no date'}
-                  <br />
+                <span className="thumb-caption">
+                  <span className="secondary">
+                    {game.photo_name} · {game.played_on ?? 'no date'}
+                  </span>
                   <span className="muted">{game.review_reasons[0]}</span>
-                </figcaption>
-              </figure>
+                  <span className="thumb-action">Fix this game →</span>
+                </span>
+              </a>
             ))}
           </div>
         </div>
