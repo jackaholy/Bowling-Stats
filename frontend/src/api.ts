@@ -24,6 +24,10 @@ export interface Game {
   printed_total: number | null
   scores: (number | null)[] | null
   total: number | null
+  // Per-game counts from the backend's stats; null until the total is known.
+  strikes: number | null
+  spares: number | null
+  open_frames: number | null
   missing_rolls: [number, number][]
   review_reasons: string[]
 }
