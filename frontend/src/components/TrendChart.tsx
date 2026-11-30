@@ -9,6 +9,7 @@ import {
   type TooltipProps,
 } from 'recharts'
 import type { TrendPoint } from '../api'
+import { openGame } from '../routes'
 import { useThemeColors } from '../useThemeColors'
 
 interface Row extends TrendPoint {
@@ -16,8 +17,8 @@ interface Row extends TrendPoint {
 }
 
 /** Emphasis form: the 10-game rolling average is the story (accent line); each game is
- * context (gray dots). One y-axis. Crosshair + tooltip on hover; the table view below
- * carries every value too. */
+ * context (gray dots). One y-axis. Crosshair + tooltip on hover; clicking opens the game the
+ * tooltip shows. The table view below carries every value (and link) too. */
 export default function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const colors = useThemeColors()
   const rows: Row[] = trend.map((point, i) => ({ ...point, n: i + 1 }))
@@ -43,9 +44,16 @@ export default function TrendChart({ trend }: { trend: TrendPoint[] }) {
           Game score
         </span>
       </div>
-      <div style={{ width: '100%', height: 340 }}>
+      <div className="trend-chart" style={{ width: '100%', height: 340 }}>
         <ResponsiveContainer>
-          <ComposedChart data={rows} margin={{ top: 16, right: 92, bottom: 24, left: 0 }}>
+          <ComposedChart
+            data={rows}
+            margin={{ top: 16, right: 92, bottom: 24, left: 0 }}
+            onClick={(state) => {
+              const row = state?.activePayload?.[0]?.payload as Row | undefined
+              if (row) openGame(row.game_id)
+            }}
+          >
             <CartesianGrid vertical={false} stroke={colors.grid} strokeWidth={1} />
             <XAxis
               dataKey="n"
@@ -119,6 +127,7 @@ function TrendTooltip({ active, payload }: TooltipProps<number, string>) {
         <span className="val">{row.rolling_average.toFixed(1)}</span>{' '}
         <span className="secondary">10-game average</span>
       </div>
+      <div className="muted hint">Click to open this game</div>
     </div>
   )
 }
