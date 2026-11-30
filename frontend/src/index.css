@@ -243,6 +243,56 @@ h3 {
   max-height: calc(100vh - 9rem);
   overflow-y: auto;
 }
+.list-head {
+  padding: 0.75rem 0.75rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+.list-title {
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+.list-title h1 {
+  margin: 0;
+}
+.list-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.list-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.list-controls .span-2 {
+  grid-column: span 2;
+}
+.list-controls .label {
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.list-controls select,
+.list-controls input {
+  width: 100%;
+  min-width: 0;
+}
+.list-head button.link {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+.game-list .counts {
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.game-list .counts .active {
+  color: var(--ink);
+  font-weight: 600;
+}
 .game-list li button {
   display: block;
   width: 100%;
