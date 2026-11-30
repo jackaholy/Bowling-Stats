@@ -45,7 +45,7 @@ from app.schemas import (
     TrendPoint,
 )
 from app.scoring import InvalidGameError, frame_scores, missing_rolls
-from app.stats import summarize, trend
+from app.stats import game_counts, summarize, trend
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
@@ -102,6 +102,8 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
             scores = frame_scores(game.frames)
         except InvalidGameError:
             scores = None
+    # Counts need every roll that affects the score; frame_scores above already validated them.
+    counts = game_counts(game.frames) if game.frames and scores and scores[-1] is not None else None
     return {
         "id": game.id,
         "status": game.status,
@@ -116,6 +118,9 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
         "printed_total": game.printed_total,
         "scores": scores,
         "total": scores[-1] if scores else None,
+        "strikes": counts.strikes if counts else None,
+        "spares": counts.spares if counts else None,
+        "open_frames": counts.open_frames if counts else None,
         "missing_rolls": missing_rolls(game.frames) if game.frames is not None else [],
         "review_reasons": game.review_reasons,
     }
