@@ -175,6 +175,42 @@ def test_manual_games(api: TestClient) -> None:
     assert api.get(f"/api/games/{game['id']}").status_code == 404
 
 
+SPLIT_AND_FOUL = [
+    {"frame": 0, "ball": 0, "kind": "split"},
+    {"frame": 1, "ball": 0, "kind": "foul"},
+]
+OPENS: list[list[str | None]] = [["7", "2"], ["-", "9"]] + [["9", "-"]] * 8
+
+
+def test_manual_games_keep_split_and_foul_marks(api: TestClient) -> None:
+    body = {"played_on": "2025-01-01", "frames": OPENS, "marks": SPLIT_AND_FOUL}
+    game = api.post("/api/games", json=body).json()
+    assert (game["marks"], game["total"]) == (SPLIT_AND_FOUL, 90)  # marks don't change scoring
+
+    foul_on_pins = {**body, "marks": [{"frame": 0, "ball": 0, "kind": "foul"}]}
+    assert "a miss" in api.post("/api/games", json=foul_on_pins).json()["detail"]
+    split_on_second = {**body, "marks": [{"frame": 0, "ball": 1, "kind": "split"}]}
+    assert api.post("/api/games", json=split_on_second).status_code == 422
+
+    # Editing the rolls drops marks that no longer fit; sent marks are checked.
+    rolls = [["X"]] + OPENS[1:]
+    edited = api.patch(f"/api/games/{game['id']}", json={"frames": rolls}).json()
+    assert edited["marks"] == SPLIT_AND_FOUL[1:]
+    bad = api.patch(f"/api/games/{game['id']}", json={"marks": SPLIT_AND_FOUL})
+    assert bad.status_code == 422
+    both = {"frames": OPENS, "marks": SPLIT_AND_FOUL * 2}
+    twice = api.patch(f"/api/games/{game['id']}", json=both)
+    assert twice.json()["marks"] == SPLIT_AND_FOUL
+
+
+def test_switching_to_a_full_game_keeps_its_marks(api: TestClient) -> None:
+    body = {"played_on": "2025-01-01", "kind": "score_only", "score": 90}
+    game = api.post("/api/games", json=body).json()
+    with_marks = {"frames": OPENS, "marks": SPLIT_AND_FOUL}
+    full = api.post(f"/api/games/{game['id']}/full", json=with_marks).json()
+    assert full["marks"] == SPLIT_AND_FOUL
+
+
 def test_trash_hides_a_game_until_restored(api: TestClient) -> None:
     add_alias(api, "Jack")
     game = upload(api, make_jpeg(taken=TAKEN))["game"]
