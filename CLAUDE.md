@@ -23,7 +23,7 @@ Web app that imports photos of bowling scoreboards, reads the user's row with th
 
 ## Architecture rules (do not break these)
 1. **Claude reads, code computes.** The model only transcribes rolls and printed scores from a photo. All frame scores and stats are computed in `backend/app/scoring.py` and `stats.py` from stored rolls.
-2. **Every extracted game is verified.** Recompute the 10 running totals from the rolls and compare them to the board's printed running totals (`printed_cumulative`) and the printed final total. Any mismatch -> status `needs_review`.
+2. **Every extracted game is verified.** Recompute the 10 running totals from the rolls and compare them to the board's printed running totals (`printed_cumulative`) and the printed final total. Any mismatch -> status `needs_review`. The one exception is a score-only game (see "Game kinds"): it has no rolls to check, so it is verified only when the user confirms its final score. Never made score-only automatically.
 3. **Never guess.** An unreadable roll is stored as null plus a flag, not a best guess.
 4. **Find the user's row by name.** Exact match against the user's alias list (stored in the DB), case-insensitive and ignoring all spaces ("Jack 1" matches "Jack1"). No fuzzy matching, on purpose: zero matches -> `needs_review` so the user picks the row, and the app offers to save that name as a new alias. Several matches (the user's names on different rows) -> `skipped`, listed so the user can enter that game by hand. Single user, local-only, no login; one global alias list. An alias with `confirm` set (a name a friend might also use, e.g. a real first name) also sends its single match to `needs_review`, so a friend's game is never logged as the user's; picking the row confirms it.
 5. **API key stays server-side.** Read `ANTHROPIC_API_KEY` from `.env`. Never expose it to the frontend or commit it.
@@ -70,7 +70,7 @@ Null handling: a frame's running total is null if any roll it needs is null, inc
 
 ## Database (`backend/app/models.py`)
 - Tables: `alias`, `photo`, `extraction` (Claude's raw response, kept until its game is deleted for good), `game` (current rolls in `frames`, foul/split flags in `marks`).
-- Store rolls and printed totals only; never store computed scores or stats.
+- Store rolls and printed totals only; never store computed scores or stats. The one stored score is a score-only game's `score`, which the user entered or confirmed.
 - The schema comes from Alembic migrations only, never `create_all`. SQLite foreign keys are switched on in `db.py`.
 - Our own timestamps are aware UTC; EXIF `captured_at` is naive (no time zone).
 - `BOWLING_DATABASE_URL` overrides the database location (tests use a temp file).
@@ -83,6 +83,11 @@ Null handling: a frame's running total is null if any roll it needs is null, inc
 ## Game statuses
 `pending` -> `verified` | `needs_review` | `skipped` | `manual` (entered by hand, no photo)
 
+## Game kinds (`Game.kind`)
+- `full`: rolls for every frame; the score and every stat are computed from them.
+- `score_only`: just the final score (`Game.score`), entered by hand or confirmed by the user from the board's printed total (the editor's "Keep score only", which also rescues a skipped game). The rolls stay stored so it can switch back (`make_full`); a hand-entered one types its rolls in first. Score-only games can't have rolls edited, pick a row, be read again, or be compared as duplicates.
+- In the API, a score-only game's `total` is its score; `scores`, `strikes`, `spares` and `open_frames` are null (missing, never zero).
+
 ## Trash (`backend/app/games.py`)
 - Any game can be moved to the trash: `trashed_at` is set and the status is kept, so a restore puts it back as it was. Skip is separate: it means "not my game", and the game stays listed.
 - Trashed games are left out of every list, stat, duplicate check and re-match, and can't be edited (409) until restored. `GET /api/trash` lists them.
@@ -91,6 +96,7 @@ Null handling: a frame's running total is null if any roll it needs is null, inc
 
 ## Stat definitions
 - Only verified and manual games count towards stats.
+- Score-only games count towards games played, average, high, low and the trend line. Strike, spare and open-frame stats come from full games only (`StatsOut.full_games`), so a missing stat is never treated as zero.
 - Strike % = strikes / balls thrown at a full rack (includes frame-10 fill balls)
 - Spare conversion = spares / spare chances (a ball at a full rack that left pins and was followed by another ball; so in frame 10 `X 8 1` is a chance, but the last ball of `9 / 7` is not)
 - Open frame = no strike and no spare; open % is out of all 10 frames
