@@ -27,6 +27,18 @@ export default function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const low = Math.floor((Math.min(...totals) - 5) / 25) * 25
   const high = Math.ceil((Math.max(...totals) + 5) / 25) * 25
   const ticks = Array.from({ length: (high - low) / 25 + 1 }, (_, i) => low + i * 25)
+  const anyScoreOnly = rows.some((r) => r.score_only)
+  // A full game is a filled dot; a score-only game (no frame details) is a hollow ring.
+  const gameDot =
+    (radius: number) =>
+    ({ cx, cy, payload, index }: { cx?: number; cy?: number; payload?: Row; index?: number }) =>
+      cx === undefined || cy === undefined ? (
+        <g key={index} />
+      ) : payload?.score_only ? (
+        <circle key={index} cx={cx} cy={cy} r={radius - 0.5} fill={colors.surface} stroke={colors.deemph} strokeWidth={2} />
+      ) : (
+        <circle key={index} cx={cx} cy={cy} r={radius} fill={colors.deemph} stroke={colors.surface} strokeWidth={2} />
+      )
 
   return (
     <div>
@@ -43,6 +55,14 @@ export default function TrendChart({ trend }: { trend: TrendPoint[] }) {
           </svg>
           Game score
         </span>
+        {anyScoreOnly && (
+          <span className="key">
+            <svg width="12" height="12">
+              <circle cx="6" cy="6" r="3.5" fill="none" stroke={colors.deemph} strokeWidth="2" />
+            </svg>
+            Score only
+          </span>
+        )}
       </div>
       <div className="trend-chart" style={{ width: '100%', height: 340 }}>
         <ResponsiveContainer>
@@ -82,8 +102,8 @@ export default function TrendChart({ trend }: { trend: TrendPoint[] }) {
               name="Game score"
               stroke="none"
               isAnimationActive={false}
-              dot={{ r: 4, fill: colors.deemph, stroke: colors.surface, strokeWidth: 2 }}
-              activeDot={{ r: 6, fill: colors.deemph, stroke: colors.surface, strokeWidth: 2 }}
+              dot={gameDot(4)}
+              activeDot={gameDot(6)}
             />
             <Line
               dataKey="rolling_average"
@@ -121,7 +141,8 @@ function TrendTooltip({ active, payload }: TooltipProps<number, string>) {
         Game {row.n} · {row.played_on ?? 'no date'}
       </div>
       <div>
-        <span className="val">{row.total}</span> <span className="secondary">score</span>
+        <span className="val">{row.total}</span>{' '}
+        <span className="secondary">{row.score_only ? 'score (score only)' : 'score'}</span>
       </div>
       <div>
         <span className="val">{row.rolling_average.toFixed(1)}</span>{' '}
