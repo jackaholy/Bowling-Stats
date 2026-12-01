@@ -1,7 +1,7 @@
 """HTTP API under /api. Local-only, single user, no login. The frontend reaches it through the
 Vite proxy, so there is no CORS. The Anthropic key never leaves the server."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -21,8 +21,11 @@ from app.games import (
     alias_keys,
     check_manual_rolls,
     check_not_trashed,
+    check_score,
     delete_forever,
     deletes_at,
+    make_full,
+    make_score_only,
     move_to_trash,
     ordered_games,
     pick_row,
@@ -36,26 +39,29 @@ from app.games import (
     unskip,
 )
 from app.importer import apply_reading, import_photo, read_photo, stored_jpeg
-from app.models import Alias, Game, GameStatus, Photo, alias_key
+from app.models import Alias, Game, GameKind, GameStatus, Photo, alias_key
 from app.photos import PhotoError
 from app.schemas import (
     AliasEdit,
     AliasIn,
     AliasOut,
     BoardRow,
+    FullGameIn,
     GameDetail,
     GameEdit,
     GameOut,
     ImportOut,
     ManualGameIn,
     PickRow,
+    ScoreOnlyIn,
     StatsOut,
     TrendPoint,
 )
 from app.scoring import InvalidGameError, frame_scores, missing_rolls
-from app.stats import game_counts, summarize, trend
+from app.stats import UnscorableGameError, game_counts, summarize, trend
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+FULL_SCORE_FROM_ROLLS = "a full game's score comes from its rolls"
 
 
 def create_app(
@@ -119,7 +125,7 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
     assert game.id is not None
     photo = session.get(Photo, game.photo_id) if game.photo_id is not None else None
     scores: list[int | None] | None = None
-    if game.frames is not None:
+    if game.frames is not None and game.kind is GameKind.FULL:
         try:
             scores = frame_scores(game.frames)
         except InvalidGameError:
@@ -129,6 +135,7 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
     return {
         "id": game.id,
         "status": game.status,
+        "kind": game.kind,
         "played_on": game.played_on,
         "captured_at": photo.captured_at if photo else None,
         "photo_id": game.photo_id,
@@ -139,7 +146,7 @@ def _game_out(session: Session, game: Game) -> dict[str, Any]:
         "printed_cumulative": game.printed_cumulative,
         "printed_total": game.printed_total,
         "scores": scores,
-        "total": scores[-1] if scores else None,
+        "total": game.score if game.kind is GameKind.SCORE_ONLY else scores[-1] if scores else None,
         "strikes": counts.strikes if counts else None,
         "spares": counts.spares if counts else None,
         "open_frames": counts.open_frames if counts else None,
@@ -230,6 +237,14 @@ def _add_routes(app: FastAPI) -> None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "manual games have no printed totals"
             )
+        if fields & {"frames", "marks"} and game.kind is GameKind.SCORE_ONLY:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "switch this game to a full game to edit its rolls"
+            )
+        if "score" in fields:
+            if game.kind is not GameKind.SCORE_ONLY:
+                raise HTTPException(status.HTTP_409_CONFLICT, FULL_SCORE_FROM_ROLLS)
+            game.score = _rule(lambda: check_score(edit.score))
         if "frames" in fields:
             if edit.frames is None:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "frames can't be null")
@@ -280,7 +295,7 @@ def _add_routes(app: FastAPI) -> None:
     ) -> GameDetail:
         """Read the photo with Claude again (~$0.05). Replaces the rolls, keeps old readings."""
         game = _live_game(session, game_id)
-        if game.photo_id is None or game.status in COUNTED:
+        if game.photo_id is None or game.status in COUNTED or game.kind is GameKind.SCORE_ONLY:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "only unverified photo games can be read again"
             )
@@ -288,15 +303,46 @@ def _add_routes(app: FastAPI) -> None:
         apply_reading(session, game, read_photo(jpeg, client))
         return _game_detail(session, game)
 
+    @app.post("/api/games/{game_id}/score-only")
+    def keep_score_only(session: SessionDep, game_id: int, body: ScoreOnlyIn) -> GameDetail:
+        """Keep only the final score (e.g. some rolls are unreadable). Counts towards scores."""
+        game = _live_game(session, game_id)
+        _rule(lambda: make_score_only(session, game, body.score))  # only a bad score fails
+        _save(session, game)
+        return _game_detail(session, game)
+
+    @app.post("/api/games/{game_id}/full")
+    def make_full_game(session: SessionDep, game_id: int, body: FullGameIn) -> GameDetail:
+        """Switch a score-only game back to a full game, scored from its rolls."""
+        game = _live_game(session, game_id)
+        _apply_rule(lambda: make_full(session, game, body.frames))
+        _save(session, game)
+        return _game_detail(session, game)
+
     @app.post("/api/games", status_code=status.HTTP_201_CREATED)
     def add_manual_game(session: SessionDep, game_in: ManualGameIn) -> GameDetail:
-        """Enter a game by hand (no photo). It counts towards stats right away."""
-        _check_manual(game_in.frames)
+        """Enter a game by hand (no photo): every roll, or just the final score. It counts
+        towards stats right away."""
+        if game_in.kind is GameKind.SCORE_ONLY:
+            if game_in.frames is not None or game_in.marks:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, "a score-only game has no rolls"
+                )
+            score = _rule(lambda: check_score(game_in.score))
+        else:
+            if game_in.frames is None:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "enter the rolls")
+            if game_in.score is not None:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FULL_SCORE_FROM_ROLLS)
+            _check_manual(game_in.frames)
+            score = None
         game = Game(
             status=GameStatus.MANUAL,
+            kind=game_in.kind,
             played_on=game_in.played_on,
             frames=game_in.frames,
             marks=[mark.model_dump() for mark in game_in.marks],
+            score=score,
         )
         _save(session, game)
         return _game_detail(session, game)
@@ -381,17 +427,53 @@ def _add_routes(app: FastAPI) -> None:
 
     @app.get("/api/stats")
     def stats(session: SessionDep) -> StatsOut:
-        """Stats over verified and manual games, in play order, with a 10-game rolling average."""
-        games = [game for game in ordered_games(session, COUNTED) if game.frames is not None]
-        summary = summarize([game.frames for game in games if game.frames is not None])
-        totals = [frame_scores(game.frames)[-1] or 0 for game in games if game.frames is not None]
+        """Stats over verified and manual games, in play order, with a 10-game rolling average.
+        Score-only games count towards scores and the trend, never towards strikes, spares or
+        open frames."""
+        games = [game for game in ordered_games(session, COUNTED) if _counted_total(game)]
+        summary = summarize(
+            [game.frames for game in games if game.kind is GameKind.FULL and game.frames],
+            [game.score for game in games if game.score is not None],
+        )
+        totals = [_total_of(game) for game in games]
         points = [
             TrendPoint(
-                game_id=game.id or 0, played_on=game.played_on, total=total, rolling_average=avg
+                game_id=game.id or 0,
+                played_on=game.played_on,
+                total=total,
+                rolling_average=avg,
+                score_only=game.kind is GameKind.SCORE_ONLY,
             )
             for game, total, avg in zip(games, totals, trend(totals), strict=True)
         ]
         return StatsOut(**asdict(summary), trend=points)
+
+
+def _counted_total(game: Game) -> bool:
+    """A counted game has something to count: rolls (full) or a confirmed score (score-only)."""
+    if game.kind is GameKind.SCORE_ONLY:
+        return game.score is not None
+    return game.frames is not None
+
+
+def _total_of(game: Game) -> int:
+    """The total of a counted game. A full game's unknown total is an error, never a zero."""
+    if game.kind is GameKind.SCORE_ONLY:
+        assert game.score is not None
+        return game.score
+    assert game.frames is not None
+    total = frame_scores(game.frames)[-1]
+    if total is None:
+        raise UnscorableGameError(f"game {game.id}: an unreadable roll affects the score")
+    return total
+
+
+def _rule[T](action: Callable[[], T]) -> T:
+    """Run a game rule, turning a broken rule into 422 (bad input) for the user to fix."""
+    try:
+        return action()
+    except GameRuleError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
 
 def _check_manual(frames: list[list[str | None]]) -> None:
