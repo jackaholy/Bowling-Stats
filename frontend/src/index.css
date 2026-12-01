@@ -433,6 +433,71 @@ h3 {
   border-radius: 999px;
   border-color: var(--ink-2);
 }
+.frame-grid input.ball.foul {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+/* "?" next to the scoreboard: the keys a roll box takes */
+.grid-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+.help {
+  position: relative;
+  display: inline-flex;
+}
+.help-button {
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink-2);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+.help-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 0.875rem;
+}
+.help:hover .help-tip,
+.help:focus-within .help-tip,
+.help.open .help-tip {
+  display: block;
+}
+.help-tip dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.4rem 0 0;
+}
+.help-tip dt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.help-tip dd {
+  margin: 0;
+  color: var(--ink-2);
+}
 .frame-grid input.printed {
   width: 3rem;
   text-align: center;
