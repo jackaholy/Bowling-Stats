@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, type Game, type GameDetail, type GameKind } from '../api'
+import { api, type Game, type GameDetail, type GameKind, type Mark } from '../api'
 import FrameGrid from '../components/FrameGrid'
-import { rollsToSlots, slotsToRolls, validScore } from '../frames'
+import { filledMarks, rollsToSlots, slotsToRolls, validScore } from '../frames'
 import { gameHref } from '../routes'
 
 /** Enter a game by hand: every roll (a full game), or just the final score. Skipped photos are
@@ -10,6 +10,7 @@ export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => 
   const [skipped, setSkipped] = useState<Game[]>([])
   const [kind, setKind] = useState<GameKind>('full')
   const [slots, setSlots] = useState(rollsToSlots(null))
+  const [marks, setMarks] = useState<Mark[]>([])
   const [score, setScore] = useState('')
   const [playedOn, setPlayedOn] = useState('')
   const [added, setAdded] = useState<GameDetail | null>(null)
@@ -26,10 +27,11 @@ export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => 
     try {
       const game =
         kind === 'full'
-          ? await api.addManual(playedOn, slotsToRolls(slots))
+          ? await api.addManual(playedOn, slotsToRolls(slots), filledMarks(slots, marks))
           : await api.addScoreOnly(playedOn, Number(score))
       setAdded(game)
       setSlots(rollsToSlots(null))
+      setMarks([])
       setScore('')
       onGamesChanged()
     } catch (e) {
@@ -53,7 +55,7 @@ export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => 
         </div>
         <p className="secondary" style={{ margin: 0 }}>
           {kind === 'full'
-            ? 'Type X for a strike, / for a spare, - for a miss, or the number of pins. You get every stat: score, strikes, spares and open frames.'
+            ? 'Type X for a strike, / for a spare, - for a miss, or the number of pins; F marks a foul and S a split (the ? lists every key). You get every stat: score, strikes, spares and open frames.'
             : 'Just the final score. It counts towards your average, high, low and trend, but not your strike, spare or open-frame stats.'}{' '}
           Hand-entered games count right away.
         </p>
@@ -62,7 +64,16 @@ export default function AddGamePage({ onGamesChanged }: { onGamesChanged: () => 
           <input type="date" value={playedOn} onChange={(e) => setPlayedOn(e.target.value)} />
         </label>
         {kind === 'full' ? (
-          <FrameGrid slots={slots} onSlotsChange={setSlots} scores={null} hideScores />
+          <FrameGrid
+            slots={slots}
+            marks={marks}
+            onRollsChange={(nextSlots, nextMarks) => {
+              setSlots(nextSlots)
+              setMarks(nextMarks)
+            }}
+            scores={null}
+            hideScores
+          />
         ) : (
           <label className="row">
             Final score
