@@ -3,10 +3,19 @@ the trash."""
 
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlmodel import Session, col, select
 
-from app.board import BoardReading, GameDraft, draft_for_row, read_board, verify
+from app.board import (
+    BoardReading,
+    GameDraft,
+    draft_for_row,
+    fitting_marks,
+    mark_problem,
+    read_board,
+    verify,
+)
 from app.extraction import reading_from_raw
 from app.models import Alias, Extraction, Game, GameKind, GameStatus, Photo, alias_key, utc_now
 from app.scoring import FRAMES, InvalidGameError, game_total, validate
@@ -205,9 +214,15 @@ def make_score_only(session: Session, game: Game, score: int | None) -> None:
     recheck(session, game)
 
 
-def make_full(session: Session, game: Game, frames: Rolls | None = None) -> None:
+def make_full(
+    session: Session,
+    game: Game,
+    frames: Rolls | None = None,
+    marks: list[dict[str, Any]] | None = None,
+) -> None:
     """Switch a score-only game back to a full game, scored from its rolls (the kept ones, or
-    `frames`). A photo game is re-verified; a hand-entered one needs valid, scorable rolls."""
+    `frames`, with their foul and split `marks`). A photo game is re-verified; a hand-entered
+    one needs valid, scorable rolls."""
     if game.kind is GameKind.FULL:
         raise GameRuleError("this is already a full game")
     frames = frames if frames is not None else game.frames
@@ -215,6 +230,10 @@ def make_full(session: Session, game: Game, frames: Rolls | None = None) -> None
         if frames is None:
             raise GameRuleError("enter the rolls for every frame")
         check_manual_rolls(frames)
+    if marks is not None:
+        game.marks = check_marks(frames, marks)
+    elif frames is not None:
+        game.marks = fitting_marks(frames, game.marks)
     game.frames = frames
     game.kind = GameKind.FULL
     game.score = None
@@ -229,6 +248,20 @@ def check_manual_rolls(frames: Rolls) -> None:
         raise GameRuleError(f"the rolls don't form a valid game ({error})") from error
     if game_total(frames) is None:
         raise GameRuleError("fill in every roll that affects the score")
+
+
+def check_marks(frames: Rolls | None, marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Foul and split marks sent with an edit: each must fit its ball (`board.mark_problem`).
+    Returns them without repeats."""
+    unique = list({(m["frame"], m["ball"], m["kind"]): m for m in marks}.values())
+    if unique and frames is None:
+        raise GameRuleError("enter the rolls before marking fouls or splits")
+    for mark in unique:
+        assert frames is not None
+        problem = mark_problem(frames, mark["frame"], mark["ball"], mark["kind"])
+        if problem:
+            raise GameRuleError(problem)
+    return unique
 
 
 # --- trash ---------------------------------------------------------------------------------------
