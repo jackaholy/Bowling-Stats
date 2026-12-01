@@ -255,6 +255,9 @@ export default function GameBrowser({ review, onGamesChanged }: Props) {
                     </span>
                     <StatusChip status={game.status} />
                   </div>
+                  {!review && game.kind === 'score_only' && (
+                    <div className="counts">Score only · no strike or spare stats</div>
+                  )}
                   {!review && game.strikes !== null && game.spares !== null && game.open_frames !== null && (
                     <div className="counts">
                       <span className={sort.metric === 'strikes' ? 'active' : undefined}>
