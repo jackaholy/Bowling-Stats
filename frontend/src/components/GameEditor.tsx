@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type GameDetail, type GameEdit } from '../api'
 import { formatDay } from '../format'
-import { FRAMES, rollsToSlots, slotsToRolls, type Slots } from '../frames'
+import { FRAMES, rollsToSlots, slotsToRolls, validScore, type Slots } from '../frames'
 import FrameGrid from './FrameGrid'
 import StatusChip from './StatusChip'
 
@@ -19,6 +19,7 @@ interface Draft {
   printed: string[]
   printedTotal: string
   playedOn: string
+  score: string // score-only games
 }
 
 const toText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
@@ -30,6 +31,7 @@ function draftOf(game: GameDetail): Draft {
     printed: Array.from({ length: FRAMES }, (_, i) => toText(game.printed_cumulative?.[i])),
     printedTotal: toText(game.printed_total),
     playedOn: game.played_on ?? '',
+    score: game.kind === 'score_only' ? toText(game.total) : '',
   }
 }
 
@@ -37,6 +39,10 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
   const [game, setGame] = useState<GameDetail | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saveAlias, setSaveAlias] = useState(true)
+  /** The score typed into "Keep score only", while that form is open. */
+  const [keeping, setKeeping] = useState<string | null>(null)
+  /** A hand-entered score-only game has no rolls: they're typed in before switching. */
+  const [enteringFrames, setEnteringFrames] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -64,9 +70,12 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
   const rollsChanged = JSON.stringify(draft.slots) !== JSON.stringify(saved.slots)
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const isManual = game.status === 'manual'
+  const scoreOnly = game.kind === 'score_only'
   // A game in the trash is read-only until it's restored.
   const trashed = game.trashed_at !== null
-  const canRetry = game.photo_id !== null && !['verified', 'manual'].includes(game.status)
+  const canRetry = game.photo_id !== null && !scoreOnly && !['verified', 'manual'].includes(game.status)
+  // What "Keep score only" starts from: the board's printed final total, if it was read.
+  const suggestedScore = toText(game.printed_total ?? game.total)
 
   async function run(label: string, action: () => Promise<GameDetail | void>) {
     setBusy(label)
@@ -76,6 +85,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
       if (result) {
         setGame(result)
         setDraft(draftOf(result))
+        setKeeping(null)
+        setEnteringFrames(false)
         onChanged(result)
       }
     } catch (e) {
@@ -88,8 +99,13 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
   function save() {
     if (!game || !draft) return
     const edit: GameEdit = {}
-    if (rollsChanged) edit.frames = slotsToRolls(draft.slots)
     if (draft.playedOn !== saved.playedOn) edit.played_on = draft.playedOn || null
+    if (scoreOnly) {
+      if (draft.score !== saved.score) edit.score = Number(draft.score)
+      void run('save', () => api.editGame(game.id, edit))
+      return
+    }
+    if (rollsChanged) edit.frames = slotsToRolls(draft.slots)
     if (!isManual && game.frames !== null) {
       if (JSON.stringify(draft.printed) !== JSON.stringify(saved.printed)) {
         edit.printed_cumulative = draft.printed.map(toNumber)
@@ -112,6 +128,7 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
             </span>
           </h2>
           <StatusChip status={game.status} />
+          {scoreOnly && <span className="chip">Score only</span>}
         </div>
         <span className="muted">{game.photo_name ?? 'Entered by hand'}</span>
       </div>
@@ -177,7 +194,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
                         <td className="muted">{row.matches_alias ? 'your name' : ''}</td>
                         <td style={{ textAlign: 'right' }}>
                           <button
-                            disabled={busy !== null || trashed}
+                            disabled={busy !== null || trashed || scoreOnly}
+                            title={scoreOnly ? 'Switch to a full game to pick a row' : undefined}
                             onClick={() =>
                               run('pick', () =>
                                 api.pickRow(game.id, row.index, saveAlias && !row.matches_alias),
@@ -216,7 +234,62 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
         </div>
       </div>
 
-      {game.frames === null && !isManual ? (
+      {scoreOnly ? (
+        <div className="score-only-box">
+          <label className="row">
+            Final score
+            <input
+              type="number"
+              className="score-input"
+              min={0}
+              max={300}
+              inputMode="numeric"
+              disabled={trashed}
+              value={draft.score}
+              onChange={(e) => setDraft({ ...draft, score: e.target.value })}
+            />
+          </label>
+          <p className="secondary">
+            Score only: it counts towards your average, high, low and trend, but not your
+            strike, spare or open-frame stats.
+            {game.frames !== null && ' The rolls read from the photo are kept in case you switch back.'}
+          </p>
+          {!trashed &&
+            (enteringFrames ? (
+              <>
+                <FrameGrid
+                  slots={draft.slots}
+                  onSlotsChange={(slots) => setDraft({ ...draft, slots })}
+                  scores={null}
+                  hideScores
+                />
+                <div className="row">
+                  <button
+                    className="primary"
+                    disabled={busy !== null}
+                    onClick={() => run('full', () => api.makeFull(game.id, slotsToRolls(draft.slots)))}
+                  >
+                    {busy === 'full' ? 'Saving…' : 'Save as a full game'}
+                  </button>
+                  <button disabled={busy !== null} onClick={() => setEnteringFrames(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                disabled={busy !== null}
+                onClick={() =>
+                  game.frames === null
+                    ? setEnteringFrames(true)
+                    : void run('full', () => api.makeFull(game.id))
+                }
+              >
+                {busy === 'full' ? 'Switching…' : 'Switch to a full game'}
+              </button>
+            ))}
+        </div>
+      ) : game.frames === null && !isManual ? (
         <p className="secondary">Pick your row above to see and fix its rolls.</p>
       ) : (
         <FrameGrid
@@ -233,15 +306,57 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
           marks={game.marks}
         />
       )}
-      {game.missing_rolls.length > 0 && (
+      {!scoreOnly && game.missing_rolls.length > 0 && (
         <p className="secondary">
           Highlighted boxes couldn't be read from the photo. Fill them in if you know them.
         </p>
       )}
 
+      {keeping !== null && !trashed && (
+        <div className="keep-score">
+          <label className="row">
+            Final score
+            <input
+              type="number"
+              className="score-input"
+              min={0}
+              max={300}
+              inputMode="numeric"
+              autoFocus
+              value={keeping}
+              onChange={(e) => setKeeping(e.target.value)}
+            />
+          </label>
+          <span className="secondary">
+            {game.printed_total !== null
+              ? `The board shows ${game.printed_total}. `
+              : game.photo_id !== null
+                ? "The board's final total couldn't be read. "
+                : ''}
+            The game will count towards your scores only.
+          </span>
+          <span className="row">
+            <button
+              className="primary"
+              disabled={busy !== null || !validScore(keeping)}
+              onClick={() => run('keep', () => api.keepScoreOnly(game.id, Number(keeping)))}
+            >
+              {busy === 'keep' ? 'Saving…' : 'Keep score only'}
+            </button>
+            <button disabled={busy !== null} onClick={() => setKeeping(null)}>
+              Cancel
+            </button>
+          </span>
+        </div>
+      )}
+
       {!trashed && (
         <div className="row">
-          <button className="primary" disabled={!dirty || busy !== null} onClick={save}>
+          <button
+            className="primary"
+            disabled={!dirty || busy !== null || (scoreOnly && !validScore(draft.score))}
+            onClick={save}
+          >
             {busy === 'save' ? 'Saving…' : 'Save and re-check'}
           </button>
           {dirty && (
@@ -259,6 +374,15 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
                 Skip this game
               </button>
             ))}
+          {!scoreOnly && (
+            <button
+              disabled={busy !== null || keeping !== null}
+              title="Count just the final score, e.g. when some rolls can't be read"
+              onClick={() => setKeeping(suggestedScore)}
+            >
+              Keep score only…
+            </button>
+          )}
           {canRetry && (
             <button
               disabled={busy !== null}
