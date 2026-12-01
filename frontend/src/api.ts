@@ -52,6 +52,7 @@ export interface GameDetail extends Game {
 
 export interface GameEdit {
   frames?: Rolls
+  marks?: Mark[]
   played_on?: string | null
   printed_cumulative?: (number | null)[]
   printed_total?: number | null
@@ -136,15 +137,16 @@ export const api = {
   skip: (id: number) => request<GameDetail>(`/api/games/${id}/skip`, json('POST')),
   unskip: (id: number) => request<GameDetail>(`/api/games/${id}/unskip`, json('POST')),
   retry: (id: number) => request<GameDetail>(`/api/games/${id}/retry`, json('POST')),
-  addManual: (playedOn: string, frames: Rolls) =>
-    request<GameDetail>('/api/games', json('POST', { played_on: playedOn, frames })),
+  addManual: (playedOn: string, frames: Rolls, marks: Mark[]) =>
+    request<GameDetail>('/api/games', json('POST', { played_on: playedOn, frames, marks })),
   addScoreOnly: (playedOn: string, score: number) =>
     request<GameDetail>('/api/games', json('POST', { played_on: playedOn, kind: 'score_only', score })),
   keepScoreOnly: (id: number, score: number) =>
     request<GameDetail>(`/api/games/${id}/score-only`, json('POST', { score })),
-  /** Back to a full game: from the rolls kept on it, or `frames` (needed for a hand-entered one). */
-  makeFull: (id: number, frames?: Rolls) =>
-    request<GameDetail>(`/api/games/${id}/full`, json('POST', frames ? { frames } : {})),
+  /** Back to a full game: from the rolls kept on it, or `frames` and their foul and split
+   * `marks` (needed for a hand-entered one). */
+  makeFull: (id: number, frames?: Rolls, marks?: Mark[]) =>
+    request<GameDetail>(`/api/games/${id}/full`, json('POST', frames ? { frames, marks } : {})),
   trashGame: (id: number) => request<GameDetail>(`/api/games/${id}/trash`, json('POST')),
   restoreGame: (id: number) => request<GameDetail>(`/api/games/${id}/restore`, json('POST')),
   trash: () => request<Game[]>('/api/trash'),
