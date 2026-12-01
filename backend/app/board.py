@@ -163,3 +163,41 @@ def verify(frames: Game, printed: list[int | None], final_total: int | None) -> 
     elif final_total != scores[-1]:
         reasons.append(f"final total: board shows {final_total}, rolls give {scores[-1]}")
     return reasons
+
+
+# --- foul and split marks ------------------------------------------------------------------------
+
+SPLIT_PINS = frozenset("12345678")  # a split leaves at least two pins, and the headpin is down
+
+
+def at_full_rack(frames: Game, frame: int, ball: int) -> bool:
+    """Whether the ball was thrown at all ten pins: a frame's first ball, or in frame 10 a ball
+    after a strike or a spare."""
+    if ball == 0:
+        return True
+    if frame < FRAMES - 1:
+        return False
+    previous = frames[frame][ball - 1]
+    return previous == "X" or (ball == 2 and previous == "/")
+
+
+def mark_problem(frames: Game, frame: int, ball: int, kind: str) -> str | None:
+    """Why a foul or split mark can't go on this ball; None if it can. A foul scores as a miss
+    (`-`); a split is a ball at a full rack that knocked down 1 to 8 pins."""
+    if not (0 <= frame < len(frames) and 0 <= ball < len(frames[frame])):
+        return f"frame {frame + 1} has no ball {ball + 1}"
+    roll = frames[frame][ball]
+    where = f"frame {frame + 1} ball {ball + 1}"
+    if kind == "foul" and roll != "-":
+        return f"{where}: a foul scores as a miss (-)"
+    if kind == "split":
+        if not at_full_rack(frames, frame, ball):
+            return f"{where}: only a ball thrown at a full rack can be a split"
+        if roll not in SPLIT_PINS:
+            return f"{where}: a split knocks down 1 to 8 pins"
+    return None
+
+
+def fitting_marks(frames: Game, marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The marks that still fit after the rolls changed (a ball edited or removed)."""
+    return [m for m in marks if mark_problem(frames, m["frame"], m["ball"], m["kind"]) is None]
