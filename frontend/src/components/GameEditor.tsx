@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, type GameDetail, type GameEdit } from '../api'
+import { api, type GameDetail, type GameEdit, type Mark } from '../api'
 import { formatDay } from '../format'
-import { FRAMES, rollsToSlots, slotsToRolls, validScore, type Slots } from '../frames'
+import { filledMarks, FRAMES, rollsToSlots, slotsToRolls, sortMarks, validScore, type Slots } from '../frames'
 import FrameGrid from './FrameGrid'
 import StatusChip from './StatusChip'
 
@@ -16,6 +16,7 @@ interface Props {
 
 interface Draft {
   slots: Slots
+  marks: Mark[] // fouls and splits
   printed: string[]
   printedTotal: string
   playedOn: string
@@ -28,6 +29,7 @@ const toNumber = (s: string) => (s === '' ? null : Number(s))
 function draftOf(game: GameDetail): Draft {
   return {
     slots: rollsToSlots(game.frames),
+    marks: sortMarks(game.marks),
     printed: Array.from({ length: FRAMES }, (_, i) => toText(game.printed_cumulative?.[i])),
     printedTotal: toText(game.printed_total),
     playedOn: game.played_on ?? '',
@@ -68,6 +70,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
 
   const saved = draftOf(game)
   const rollsChanged = JSON.stringify(draft.slots) !== JSON.stringify(saved.slots)
+  const marks = filledMarks(draft.slots, draft.marks) // a split waiting for its pins isn't saved
+  const marksChanged = JSON.stringify(marks) !== JSON.stringify(saved.marks)
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const isManual = game.status === 'manual'
   const scoreOnly = game.kind === 'score_only'
@@ -106,6 +110,7 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
       return
     }
     if (rollsChanged) edit.frames = slotsToRolls(draft.slots)
+    if (rollsChanged || marksChanged) edit.marks = marks
     if (!isManual && game.frames !== null) {
       if (JSON.stringify(draft.printed) !== JSON.stringify(saved.printed)) {
         edit.printed_cumulative = draft.printed.map(toNumber)
@@ -259,7 +264,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
               <>
                 <FrameGrid
                   slots={draft.slots}
-                  onSlotsChange={(slots) => setDraft({ ...draft, slots })}
+                  marks={draft.marks}
+                  onRollsChange={(slots, marks) => setDraft({ ...draft, slots, marks })}
                   scores={null}
                   hideScores
                 />
@@ -267,7 +273,7 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
                   <button
                     className="primary"
                     disabled={busy !== null}
-                    onClick={() => run('full', () => api.makeFull(game.id, slotsToRolls(draft.slots)))}
+                    onClick={() => run('full', () => api.makeFull(game.id, slotsToRolls(draft.slots), filledMarks(draft.slots, draft.marks)))}
                   >
                     {busy === 'full' ? 'Saving…' : 'Save as a full game'}
                   </button>
@@ -294,7 +300,8 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
       ) : (
         <FrameGrid
           slots={draft.slots}
-          onSlotsChange={trashed ? undefined : (slots) => setDraft({ ...draft, slots })}
+          marks={draft.marks}
+          onRollsChange={trashed ? undefined : (slots, marks) => setDraft({ ...draft, slots, marks })}
           scores={game.scores}
           stale={rollsChanged}
           printed={isManual ? undefined : draft.printed}
@@ -303,7 +310,6 @@ export default function GameEditor({ gameId, onChanged, onDeleted }: Props) {
             trashed ? undefined : (printed, printedTotal) => setDraft({ ...draft, printed, printedTotal })
           }
           missing={game.missing_rolls}
-          marks={game.marks}
         />
       )}
       {!scoreOnly && game.missing_rolls.length > 0 && (
