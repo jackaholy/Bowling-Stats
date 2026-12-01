@@ -1,6 +1,9 @@
 // Types mirror backend/app/schemas.py. The backend computes every score; the frontend only shows them.
 
 export type GameStatus = 'pending' | 'verified' | 'needs_review' | 'skipped' | 'manual'
+/** Full: every roll, so every stat. Score only: just the final score, which counts towards
+ * average, high, low and the trend, never towards strike, spare or open-frame stats. */
+export type GameKind = 'full' | 'score_only'
 export type Roll = string | null // "X", "/", "-", "1".."9"; null = unreadable
 export type Rolls = Roll[][]
 
@@ -13,6 +16,7 @@ export interface Mark {
 export interface Game {
   id: number
   status: GameStatus
+  kind: GameKind
   played_on: string | null // YYYY-MM-DD
   captured_at: string | null
   photo_id: number | null
@@ -51,6 +55,7 @@ export interface GameEdit {
   played_on?: string | null
   printed_cumulative?: (number | null)[]
   printed_total?: number | null
+  score?: number // score-only games
 }
 
 export interface Alias {
@@ -64,10 +69,12 @@ export interface TrendPoint {
   played_on: string | null
   total: number
   rolling_average: number
+  score_only: boolean
 }
 
 export interface Stats {
-  games_played: number
+  games_played: number // full and score-only
+  full_games: number // strike, spare and open-frame stats come from these only
   average: number | null
   high: number | null
   low: number | null
@@ -131,6 +138,13 @@ export const api = {
   retry: (id: number) => request<GameDetail>(`/api/games/${id}/retry`, json('POST')),
   addManual: (playedOn: string, frames: Rolls) =>
     request<GameDetail>('/api/games', json('POST', { played_on: playedOn, frames })),
+  addScoreOnly: (playedOn: string, score: number) =>
+    request<GameDetail>('/api/games', json('POST', { played_on: playedOn, kind: 'score_only', score })),
+  keepScoreOnly: (id: number, score: number) =>
+    request<GameDetail>(`/api/games/${id}/score-only`, json('POST', { score })),
+  /** Back to a full game: from the rolls kept on it, or `frames` (needed for a hand-entered one). */
+  makeFull: (id: number, frames?: Rolls) =>
+    request<GameDetail>(`/api/games/${id}/full`, json('POST', frames ? { frames } : {})),
   trashGame: (id: number) => request<GameDetail>(`/api/games/${id}/trash`, json('POST')),
   restoreGame: (id: number) => request<GameDetail>(`/api/games/${id}/restore`, json('POST')),
   trash: () => request<Game[]>('/api/trash'),
