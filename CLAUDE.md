@@ -36,6 +36,8 @@ Normalize other symbols before storing:
 - `0`, `G` (gutter), `·` and `.` (some boards show a miss as a dot) -> `-`
 - `F` (foul) -> `-` plus a `foul` flag on that roll
 - Circled digits (a split) -> the digit, plus `split: true` on that frame's first ball. Scoring ignores the flag; it exists for future split stats.
+- Where a mark can go (`board.mark_problem`, mirrored by `markFits` in `frontend/src/frames.ts`): a foul only on a `-`; a split only on a ball at a full rack (a frame's first ball, or in frame 10 one after a strike or spare) that knocked down 1-8 pins. Marks sent with an edit or a hand-entered game must fit (422); editing only the rolls drops marks that no longer fit.
+- Typing in the scoreboard grid (`FrameGrid`): `X / - 0-9` as above, `F` enters a foul (shown as F), `S` toggles a split on the ball (circled), before or after its pins are typed: a split waiting on an empty box isn't saved, and pins that can't be a split (9, X, -) remove the circle with a note. The circled `?` above the grid lists every key.
 
 ## Scoring engine (`backend/app/scoring.py`)
 Pure functions, no I/O. Types: `Roll = str | None`, `Frame = list[Roll]`, `Game = list[Frame]`.
