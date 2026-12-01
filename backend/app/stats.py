@@ -1,6 +1,8 @@
 """Bowling stats: pure functions over scored games, no I/O.
 
-Callers pass only verified and manual games, in play order.
+Callers pass only verified and manual games, in play order. A score-only game (just a final
+score) counts towards games played, average, high, low and the trend; strike, spare and
+open-frame stats come from full games only, so missing stats are never counted as zero.
 """
 
 from collections.abc import Sequence
@@ -28,7 +30,8 @@ class GameCounts:
 
 @dataclass(frozen=True)
 class Summary:
-    games_played: int
+    games_played: int  # full and score-only
+    full_games: int  # the games strike, spare and open-frame stats are taken from
     average: float | None
     high: int | None
     low: int | None
@@ -80,10 +83,11 @@ def game_counts(game: Game) -> GameCounts:
     )
 
 
-def summarize(games: Sequence[Game]) -> Summary:
-    """Totals and rates across games; averages and rates are None with nothing to divide by."""
+def summarize(games: Sequence[Game], score_only_totals: Sequence[int] = ()) -> Summary:
+    """Totals and rates across games; averages and rates are None with nothing to divide by.
+    Score-only totals count towards the scores, never towards strikes, spares or open frames."""
     counts = [game_counts(game) for game in games]
-    totals = [c.total for c in counts]
+    totals = [c.total for c in counts] + list(score_only_totals)
     strikes = sum(c.strikes for c in counts)
     strike_chances = sum(c.strike_chances for c in counts)
     spares = sum(c.spares for c in counts)
@@ -91,7 +95,8 @@ def summarize(games: Sequence[Game]) -> Summary:
     open_frames = sum(c.open_frames for c in counts)
     frames = sum(c.frames for c in counts)
     return Summary(
-        games_played=len(counts),
+        games_played=len(totals),
+        full_games=len(counts),
         average=_rate(sum(totals), len(totals)),
         high=max(totals, default=None),
         low=min(totals, default=None),
