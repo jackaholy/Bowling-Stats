@@ -16,6 +16,10 @@ export default function StatsPage() {
 
   if (error) return <p className="error">{error}</p>
   if (!stats) return <p className="muted">Loading…</p>
+  // Rates come from full games only; say so when score-only games are left out of them.
+  const ofFull =
+    stats.full_games < stats.games_played ? ` · from ${stats.full_games} full games` : ''
+
   if (stats.games_played === 0) {
     return <p className="secondary">No verified games yet. Review or add games to see stats.</p>
   }
@@ -40,21 +44,21 @@ export default function StatsPage() {
           <div className="label">Strike rate</div>
           <div className="value">{pct(stats.strike_rate)}</div>
           <div className="sub">
-            {stats.strikes} of {stats.strike_chances} full racks
+            {stats.strikes} of {stats.strike_chances} full racks{ofFull}
           </div>
         </div>
         <div className="card tile">
           <div className="label">Spare conversion</div>
           <div className="value">{pct(stats.spare_rate)}</div>
           <div className="sub">
-            {stats.spares} of {stats.spare_chances} chances
+            {stats.spares} of {stats.spare_chances} chances{ofFull}
           </div>
         </div>
         <div className="card tile">
           <div className="label">Open frames</div>
           <div className="value">{pct(stats.open_rate)}</div>
           <div className="sub">
-            {stats.open_frames} of {stats.frames} frames
+            {stats.open_frames} of {stats.frames} frames{ofFull}
           </div>
         </div>
       </div>
@@ -89,7 +93,10 @@ export default function StatsPage() {
                         {formatDate(point.played_on)}
                       </a>
                     </td>
-                    <td className="num score">{point.total}</td>
+                    <td className="num score">
+                      {point.score_only && <span className="tag">score only</span>}
+                      {point.total}
+                    </td>
                     <td className="num">{point.rolling_average.toFixed(1)}</td>
                   </tr>
                 ))}
