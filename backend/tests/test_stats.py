@@ -98,3 +98,26 @@ def test_summary_of_no_games() -> None:
     assert summary.average is None
     assert summary.high is None and summary.low is None
     assert summary.strike_rate is None and summary.spare_rate is None and summary.open_rate is None
+
+
+def test_score_only_games_count_towards_scores_only() -> None:
+    full = summarize([g("X X X X X X X X X XXX"), g("-- -- -- -- -- -- -- -- -- --")])
+    mixed = summarize(
+        [g("X X X X X X X X X XXX"), g("-- -- -- -- -- -- -- -- -- --")], score_only_totals=[150]
+    )
+    assert (mixed.games_played, mixed.full_games) == (3, 2)
+    assert mixed.average == pytest.approx(150)
+    assert (mixed.high, mixed.low) == (300, 0)
+    # Missing stats aren't zeros: the rates are exactly those of the full games.
+    assert (mixed.strike_rate, mixed.spare_rate, mixed.open_rate) == (
+        full.strike_rate,
+        full.spare_rate,
+        full.open_rate,
+    )
+    assert (mixed.frames, mixed.open_frames) == (20, 10)
+
+
+def test_only_score_only_games_have_no_rates() -> None:
+    summary = summarize([], score_only_totals=[180, 120])
+    assert (summary.games_played, summary.full_games, summary.average) == (2, 0, 150)
+    assert summary.strike_rate is None and summary.spare_rate is None and summary.open_rate is None
