@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
+from app.board import fitting_marks
 from app.config import DATA_DIR
 from app.db import make_engine
 from app.games import (
@@ -20,6 +21,7 @@ from app.games import (
     GameRuleError,
     alias_keys,
     check_manual_rolls,
+    check_marks,
     check_not_trashed,
     check_score,
     delete_forever,
@@ -252,7 +254,10 @@ def _add_routes(app: FastAPI) -> None:
                 _check_manual(edit.frames)
             game.frames = edit.frames
         if "marks" in fields:
-            game.marks = [mark.model_dump() for mark in edit.marks or []]
+            marks = [mark.model_dump() for mark in edit.marks or []]
+            game.marks = _rule(lambda: check_marks(game.frames, marks))
+        elif "frames" in fields:
+            game.marks = fitting_marks(game.frames or [], game.marks)  # drop marks that don't fit
         if "played_on" in fields:
             if edit.played_on is None and game.status is GameStatus.MANUAL:
                 raise HTTPException(
@@ -315,7 +320,8 @@ def _add_routes(app: FastAPI) -> None:
     def make_full_game(session: SessionDep, game_id: int, body: FullGameIn) -> GameDetail:
         """Switch a score-only game back to a full game, scored from its rolls."""
         game = _live_game(session, game_id)
-        _apply_rule(lambda: make_full(session, game, body.frames))
+        marks = None if body.marks is None else [mark.model_dump() for mark in body.marks]
+        _apply_rule(lambda: make_full(session, game, body.frames, marks))
         _save(session, game)
         return _game_detail(session, game)
 
@@ -335,13 +341,15 @@ def _add_routes(app: FastAPI) -> None:
             if game_in.score is not None:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FULL_SCORE_FROM_ROLLS)
             _check_manual(game_in.frames)
+            frames = game_in.frames
+            marks = _rule(lambda: check_marks(frames, [m.model_dump() for m in game_in.marks]))
             score = None
         game = Game(
             status=GameStatus.MANUAL,
             kind=game_in.kind,
             played_on=game_in.played_on,
             frames=game_in.frames,
-            marks=[mark.model_dump() for mark in game_in.marks],
+            marks=[] if game_in.kind is GameKind.SCORE_ONLY else marks,
             score=score,
         )
         _save(session, game)
