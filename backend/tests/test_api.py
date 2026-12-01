@@ -309,3 +309,58 @@ def test_rematch_after_adding_alias(api: TestClient) -> None:
     add_alias(api, "Jack")
     changed = api.post("/api/games/rematch").json()
     assert [(g["id"], g["status"]) for g in changed] == [(game["id"], "verified")]
+
+
+def test_score_only_manual_games(api: TestClient) -> None:
+    body = {"played_on": "2025-01-01", "kind": "score_only", "score": 187}
+    game = api.post("/api/games", json=body).json()
+    assert (game["status"], game["kind"], game["total"]) == ("manual", "score_only", 187)
+    assert (game["strikes"], game["spares"], game["open_frames"]) == (None, None, None)
+    assert game["scores"] is None
+
+    for bad in ({**body, "score": 301}, {**body, "score": None}, {**body, "frames": NINES}):
+        assert api.post("/api/games", json=bad).status_code == 422
+    assert api.post("/api/games", json={"played_on": "2025-01-01"}).status_code == 422
+
+    edited = api.patch(f"/api/games/{game['id']}", json={"score": 190}).json()
+    assert edited["total"] == 190
+    assert api.patch(f"/api/games/{game['id']}", json={"frames": NINES}).status_code == 409
+    # Back to a full game: a hand-entered one needs its rolls.
+    assert api.post(f"/api/games/{game['id']}/full", json={}).status_code == 409
+    full = api.post(f"/api/games/{game['id']}/full", json={"frames": NINES}).json()
+    assert (full["kind"], full["total"], full["strikes"]) == ("full", 90, 0)
+
+
+def test_stats_count_score_only_games_towards_scores_only(api: TestClient) -> None:
+    api.post("/api/games", json={"played_on": "2025-01-01", "frames": NINES})
+    score_only = {"played_on": "2025-01-02", "kind": "score_only", "score": 210}
+    api.post("/api/games", json=score_only)
+    stats = api.get("/api/stats").json()
+    assert (stats["games_played"], stats["full_games"]) == (2, 1)
+    assert (stats["average"], stats["high"], stats["low"]) == (150, 210, 90)
+    assert (stats["open_frames"], stats["frames"], stats["open_rate"]) == (10, 10, 1)
+    assert [(p["total"], p["score_only"]) for p in stats["trend"]] == [(90, False), (210, True)]
+    assert [p["rolling_average"] for p in stats["trend"]] == [90, 150]
+
+
+@pytest.mark.parametrize(
+    "fake_claude", [FakeAnthropic(reading("Jack", frames=[["9", None]] + NINES[1:]))]
+)
+def test_unreadable_photo_game_can_keep_its_score(api: TestClient) -> None:
+    add_alias(api, "Jack")
+    game = upload(api, make_jpeg(taken=TAKEN))["game"]
+    assert (game["status"], game["total"], game["printed_total"]) == ("needs_review", None, 90)
+    game = api.post(f"/api/games/{game['id']}/skip").json()
+
+    kept = api.post(f"/api/games/{game['id']}/score-only", json={"score": 90}).json()
+    assert (kept["status"], kept["kind"], kept["total"]) == ("verified", "score_only", 90)
+    assert kept["frames"] == [["9", None]] + NINES[1:]  # kept, to switch back
+    assert api.get("/api/stats").json()["games_played"] == 1
+    assert api.post(f"/api/games/{game['id']}/pick-row", json={"row_index": 0}).status_code == 409
+    assert api.post(f"/api/games/{game['id']}/retry").status_code == 409
+    bad = api.post(f"/api/games/{game['id']}/score-only", json={"score": -1})
+    assert bad.status_code == 422
+
+    back = api.post(f"/api/games/{game['id']}/full", json={}).json()
+    assert (back["kind"], back["status"], back["total"]) == ("full", "needs_review", None)
+    assert api.get("/api/stats").json()["games_played"] == 0
