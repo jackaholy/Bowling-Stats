@@ -9,7 +9,10 @@ from app.board import (
     BoardReading,
     FrameReading,
     RowReading,
+    at_full_rack,
     draft_for_row,
+    fitting_marks,
+    mark_problem,
     read_board,
 )
 from app.models import GameStatus, alias_key
@@ -236,3 +239,64 @@ def test_unreadable_first_ball_of_spare_still_verifies() -> None:
     draft = draft_for_row(board(row("A", frames, totals)), 0)
     assert draft.status is GameStatus.VERIFIED
     assert draft.frames is not None and draft.frames[0] == [None, "/"]
+
+
+# --- foul and split marks ---
+
+TENTH = [["7", "2"]] * 9
+
+
+@pytest.mark.parametrize(
+    ("tenth", "ball", "full_rack"),
+    [
+        (["X", "8", "1"], 1, True),  # after a strike
+        (["X", "8", "1"], 2, False),
+        (["9", "/", "7"], 2, True),  # after a spare
+        (["9", "/", "7"], 1, False),
+        (["X", "X", "5"], 2, True),
+    ],
+)
+def test_at_full_rack_in_frame_10(tenth: list[str | None], ball: int, full_rack: bool) -> None:
+    assert at_full_rack([*TENTH, tenth], 9, ball) is full_rack
+
+
+def test_at_full_rack_only_first_ball_in_frames_1_to_9() -> None:
+    game: list[list[str | None]] = [["7", "2"]] * 10
+    assert at_full_rack(game, 0, 0)
+    assert not at_full_rack(game, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("frame", "kind", "problem"),
+    [
+        (["7", "2"], "split", None),
+        (["1", "2"], "split", None),
+        (["8", "/"], "split", None),
+        (["9", "-"], "split", "1 to 8 pins"),
+        (["-", "7"], "split", "1 to 8 pins"),
+        (["-", "7"], "foul", None),
+        (["7", "2"], "foul", "a miss"),
+        ([None, "2"], "split", "1 to 8 pins"),
+    ],
+)
+def test_mark_problem_first_ball(frame: list[str | None], kind: str, problem: str | None) -> None:
+    game = [frame] + [["7", "2"]] * 9
+    found = mark_problem(game, 0, 0, kind)
+    assert found is None if problem is None else problem in (found or "")
+
+
+def test_mark_problem_second_ball_and_missing_balls() -> None:
+    game: list[list[str | None]] = [["7", "2"], ["7", "-"]] + [["X"]] * 7 + [["X", "X", "X"]]
+    assert "full rack" in (mark_problem(game, 0, 1, "split") or "")
+    assert mark_problem(game, 1, 1, "foul") is None  # a foul on the second ball
+    assert "no ball 2" in (mark_problem(game, 2, 1, "split") or "")
+    assert "no ball 1" in (mark_problem(game, 10, 0, "split") or "")
+
+
+def test_fitting_marks_drops_marks_the_rolls_rule_out() -> None:
+    game: list[list[str | None]] = [["7", "2"], ["X"]] + [["7", "2"]] * 8
+    keep = {"frame": 0, "ball": 0, "kind": "split"}
+    strike = {"frame": 1, "ball": 0, "kind": "split"}
+    pins = {"frame": 2, "ball": 0, "kind": "foul"}
+    marks = [keep, strike, pins]
+    assert fitting_marks(game, marks) == [keep]
