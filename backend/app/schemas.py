@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import GameStatus
+from app.models import GameKind, GameStatus
 
 Rolls = list[list[str | None]]
 
@@ -23,6 +23,7 @@ class Mark(BaseModel):
 class GameOut(BaseModel):
     id: int
     status: GameStatus
+    kind: GameKind
     played_on: date | None
     captured_at: datetime | None  # EXIF capture time, no time zone
     photo_id: int | None
@@ -32,8 +33,8 @@ class GameOut(BaseModel):
     marks: list[Mark]
     printed_cumulative: list[int | None] | None
     printed_total: int | None
-    scores: list[int | None] | None  # running totals computed from the rolls
-    total: int | None
+    scores: list[int | None] | None  # running totals computed from the rolls; None if score-only
+    total: int | None  # computed from the rolls, or a score-only game's confirmed score
     # Per-game counts from stats.game_counts; None until the total is known.
     strikes: int | None
     spares: int | None
@@ -69,6 +70,15 @@ class GameEdit(_In):
     played_on: date | None = None
     printed_cumulative: list[int | None] | None = None
     printed_total: int | None = None
+    score: int | None = None  # score-only games only
+
+
+class ScoreOnlyIn(_In):
+    score: int
+
+
+class FullGameIn(_In):
+    frames: Rolls | None = None  # None: use the rolls kept on the game
 
 
 class PickRow(_In):
@@ -78,8 +88,10 @@ class PickRow(_In):
 
 class ManualGameIn(_In):
     played_on: date
-    frames: Rolls
+    kind: GameKind = GameKind.FULL
+    frames: Rolls | None = None  # full games
     marks: list[Mark] = []
+    score: int | None = None  # score-only games
 
 
 class AliasIn(_In):
@@ -102,10 +114,12 @@ class TrendPoint(BaseModel):
     played_on: date | None
     total: int
     rolling_average: float
+    score_only: bool
 
 
 class StatsOut(BaseModel):
-    games_played: int
+    games_played: int  # full and score-only
+    full_games: int  # strike, spare and open-frame stats come from these only
     average: float | None
     high: int | None
     low: int | None
