@@ -42,3 +42,6 @@ export function slotsToRolls(slots: Slots): Rolls {
 export function isBlank(slots: Slots): boolean {
   return slots.every((boxes) => boxes.every((b) => b === ''))
 }
+
+/** A final score as typed: a whole number from 0 to 300. */
+export const validScore = (text: string) => /^\d{1,3}$/.test(text) && Number(text) <= 300
