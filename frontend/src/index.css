@@ -744,3 +744,51 @@ button.back:hover:not(:disabled) {
   flex-wrap: nowrap;
   justify-content: flex-end;
 }
+
+/* Score-only games */
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.segmented button {
+  border: none;
+  background: none;
+  border-radius: 6px;
+}
+.segmented button[aria-checked='true'] {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  font-weight: 600;
+}
+.score-input {
+  width: 6rem;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.score-only-box,
+.keep-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.score-only-box p {
+  margin: 0;
+}
+.tag {
+  margin-right: 0.5rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
