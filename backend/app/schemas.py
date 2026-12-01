@@ -79,6 +79,7 @@ class ScoreOnlyIn(_In):
 
 class FullGameIn(_In):
     frames: Rolls | None = None  # None: use the rolls kept on the game
+    marks: list[Mark] | None = None  # None: keep the marks that still fit
 
 
 class PickRow(_In):
