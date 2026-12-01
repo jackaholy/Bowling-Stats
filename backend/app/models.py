@@ -35,6 +35,11 @@ class GameStatus(StrEnum):
     MANUAL = "manual"
 
 
+class GameKind(StrEnum):
+    FULL = "full"  # rolls for every frame: the score and every stat are computed from them
+    SCORE_ONLY = "score_only"  # only the final score is known; it counts towards scores only
+
+
 class Alias(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str
@@ -81,6 +86,19 @@ class Game(SQLModel, table=True):
             length=20,
         ),
     )
+    kind: GameKind = Field(
+        default=GameKind.FULL,
+        sa_type=sa.Enum(
+            GameKind,
+            values_callable=lambda kinds: [k.value for k in kinds],
+            native_enum=False,
+            length=20,
+        ),
+        sa_column_kwargs={"server_default": GameKind.FULL.value},
+    )
+    # A score-only game's final score, as entered or confirmed by the user. Full games compute
+    # theirs from `frames`; their rolls are kept on a score-only game so it can switch back.
+    score: int | None = None
     played_on: date | None = None  # editable; starts as the photo's capture date
     name_on_board: str | None = None
     frames: list[list[str | None]] | None = Field(default=None, sa_type=_NULLABLE_JSON)
