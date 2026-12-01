@@ -8,13 +8,15 @@ from sqlmodel import Session, col, select
 
 from app.board import BoardReading, GameDraft, draft_for_row, read_board, verify
 from app.extraction import reading_from_raw
-from app.models import Alias, Extraction, Game, GameStatus, Photo, alias_key, utc_now
+from app.models import Alias, Extraction, Game, GameKind, GameStatus, Photo, alias_key, utc_now
 from app.scoring import FRAMES, InvalidGameError, game_total, validate
 from app.scoring import Game as Rolls
 
 COUNTED = (GameStatus.VERIFIED, GameStatus.MANUAL)
 UNCONFIRMED = "matched by the name"  # a confirm-name match stays in review until the row is picked
 PICK_ROW = "pick which row is you"
+NO_DATE = "the photo has no capture date; enter the date"
+MAX_SCORE = 300
 TRASH_DAYS = 30  # a game in the trash is deleted for good this long after it was moved there
 
 
@@ -50,7 +52,7 @@ def apply_draft(session: Session, game: Game, draft: GameDraft) -> None:
 def database_checks(session: Session, game: Game) -> list[str]:
     reasons = []
     if game.played_on is None:
-        reasons.append("the photo has no capture date; enter the date")
+        reasons.append(NO_DATE)
     duplicate = find_duplicate(session, game)
     if duplicate is not None:
         reasons.append(
@@ -60,13 +62,16 @@ def database_checks(session: Session, game: Game) -> list[str]:
 
 
 def find_duplicate(session: Session, game: Game) -> Game | None:
-    if game.played_on is None or game.frames is None:
+    """Another full game with the same date and rolls. Score-only games aren't compared: the
+    same score on the same night is common."""
+    if game.played_on is None or game.frames is None or game.kind is GameKind.SCORE_ONLY:
         return None
     candidates = session.exec(
         select(Game).where(
             Game.played_on == game.played_on,
             Game.id != game.id,
             Game.status != GameStatus.SKIPPED,
+            Game.kind == GameKind.FULL,
             col(Game.trashed_at).is_(None),
         )
     )
@@ -123,8 +128,18 @@ def reading_for(session: Session, game: Game) -> BoardReading | None:
 
 
 def recheck(session: Session, game: Game) -> None:
-    """Re-verify a photo game after an edit. Manual and skipped games keep their status."""
+    """Re-verify a photo game after an edit. Manual and skipped games keep their status.
+
+    A score-only photo game has no rolls to check: it is verified once the user has confirmed
+    its final score (and it has a date)."""
     if game.status in (GameStatus.MANUAL, GameStatus.SKIPPED):
+        return
+    if game.kind is GameKind.SCORE_ONLY:
+        reasons = [] if game.score is not None else ["enter the final score"]
+        if game.played_on is None:
+            reasons.append(NO_DATE)
+        game.review_reasons = reasons
+        game.status = GameStatus.NEEDS_REVIEW if reasons else GameStatus.VERIFIED
         return
     if game.frames is None:
         game.status = GameStatus.NEEDS_REVIEW
@@ -140,6 +155,8 @@ def recheck(session: Session, game: Game) -> None:
 
 def pick_row(session: Session, game: Game, row_index: int, save_alias: bool) -> None:
     """Use the row the user picked (this also confirms a confirm-name match)."""
+    if game.kind is GameKind.SCORE_ONLY:
+        raise GameRuleError("switch this game back to a full game to pick a row")
     reading = reading_for(session, game)
     if reading is None:
         raise GameRuleError("this game has no reading from Claude to pick a row from")
@@ -167,6 +184,40 @@ def unskip(session: Session, game: Game) -> None:
     game.status = GameStatus.NEEDS_REVIEW
     if game.frames is None:
         game.review_reasons = [PICK_ROW]
+    recheck(session, game)
+
+
+def check_score(score: int | None) -> int:
+    if score is None or not 0 <= score <= MAX_SCORE:
+        raise GameRuleError(f"enter a final score from 0 to {MAX_SCORE}")
+    return score
+
+
+def make_score_only(session: Session, game: Game, score: int | None) -> None:
+    """Keep only the final score, e.g. when some rolls can't be read but the total can. The
+    rolls stay stored, so the game can switch back. This is how a skipped game is rescued: the
+    user confirming the score is the check, so the game counts towards scores (not strike,
+    spare or open-frame stats)."""
+    game.score = check_score(score)
+    game.kind = GameKind.SCORE_ONLY
+    if game.status is not GameStatus.MANUAL:
+        game.status = GameStatus.NEEDS_REVIEW  # recheck decides; a skipped game is unskipped
+    recheck(session, game)
+
+
+def make_full(session: Session, game: Game, frames: Rolls | None = None) -> None:
+    """Switch a score-only game back to a full game, scored from its rolls (the kept ones, or
+    `frames`). A photo game is re-verified; a hand-entered one needs valid, scorable rolls."""
+    if game.kind is GameKind.FULL:
+        raise GameRuleError("this is already a full game")
+    frames = frames if frames is not None else game.frames
+    if game.status is GameStatus.MANUAL:
+        if frames is None:
+            raise GameRuleError("enter the rolls for every frame")
+        check_manual_rolls(frames)
+    game.frames = frames
+    game.kind = GameKind.FULL
+    game.score = None
     recheck(session, game)
 
 
